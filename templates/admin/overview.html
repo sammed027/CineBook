@@ -1,0 +1,306 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Overview — CineBook Admin{% endblock %}
+{% block breadcrumb %}Overview{% endblock %}
+{% block page_title %}Operations Overview{% endblock %}
+
+{% block admin_content %}
+<div class="admin-page-head">
+  <div>
+    <h2>Operations Summary</h2>
+    <span class="muted">Real-time metrics computed directly from MySQL InnoDB records</span>
+  </div>
+  <div class="segmented-tabs" role="navigation" aria-label="Trend window">
+    <a class="chip {% if period == '7d' %}active{% endif %}" href="{{ url_for('admin_bp.overview', period='7d') }}">7 Days</a>
+    <a class="chip {% if period == '14d' %}active{% endif %}" href="{{ url_for('admin_bp.overview', period='14d') }}">14 Days</a>
+    <a class="chip {% if period == '30d' %}active{% endif %}" href="{{ url_for('admin_bp.overview', period='30d') }}">30 Days</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-head">
+      <span class="kpi-label">Box Office Revenue</span>
+      <i data-lucide="indian-rupee" class="icon-sm kpi-icon"></i>
+    </div>
+    <div class="kpi-value">₹{{ '%.2f'|format(kpis.total_revenue or 0) }}</div>
+    <div class="kpi-sub">{{ kpis.confirmed_bookings }} confirmed · {{ kpis.cancelled_bookings }} cancelled</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-head">
+      <span class="kpi-label">Tickets Sold</span>
+      <i data-lucide="ticket" class="icon-sm kpi-icon"></i>
+    </div>
+    <div class="kpi-value">{{ kpis.tickets_sold }}</div>
+    <div class="kpi-sub">Across {{ kpis.total_bookings }} total booking(s)</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-head">
+      <span class="kpi-label">Seat Occupancy</span>
+      <i data-lucide="armchair" class="icon-sm kpi-icon"></i>
+    </div>
+    <div class="kpi-value kpi-value-mint">{{ kpis.occupancy_pct }}%</div>
+    <div class="kpi-sub">{{ kpis.upcoming_shows }} upcoming scheduled shows</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-head">
+      <span class="kpi-label">Active Catalogue</span>
+      <i data-lucide="clapperboard" class="icon-sm kpi-icon"></i>
+    </div>
+    <div class="kpi-value">{{ kpis.active_movies }} <span class="kpi-value-unit">Films</span></div>
+    <div class="kpi-sub">{{ kpis.coming_soon_movies }} coming soon · {{ kpis.total_theatres }} theatres</div>
+  </div>
+</div>
+
+<div class="kpi-secondary-strip" aria-label="Operational counts">
+  <div class="kpi-strip-item">
+    <span>Total Bookings</span>
+    <strong>{{ kpis.total_bookings }}</strong>
+  </div>
+  <div class="kpi-strip-item">
+    <span>Confirmed / Cancelled</span>
+    <strong>{{ kpis.confirmed_bookings }} / {{ kpis.cancelled_bookings }}</strong>
+  </div>
+  <div class="kpi-strip-item">
+    <span>Upcoming Shows</span>
+    <strong>{{ kpis.upcoming_shows }}</strong>
+  </div>
+  <div class="kpi-strip-item">
+    <span>Venues & Screens</span>
+    <strong>{{ kpis.total_theatres }} / {{ kpis.total_screens }}</strong>
+  </div>
+</div>
+
+<div class="charts-grid">
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">Revenue & Velocity</div>
+        <h3>Revenue & Booking Trend ({{ period }})</h3>
+      </div>
+    </div>
+    <div class="chart-box"><canvas id="trendChart"></canvas></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">Catalogue Revenue</div>
+        <h3>Top Movies by Box Office (₹)</h3>
+      </div>
+    </div>
+    <div class="chart-box"><canvas id="movieChart"></canvas></div>
+  </div>
+</div>
+
+<div class="charts-grid charts-grid-rev">
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">Venue Utilization</div>
+        <h3>Theatre Occupancy (%)</h3>
+      </div>
+    </div>
+    <div class="chart-box"><canvas id="occChart"></canvas></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">Operations Log</div>
+        <h3>Recent Activity</h3>
+      </div>
+      <a class="text-link" href="{{ url_for('admin_bp.bookings') }}">All Bookings →</a>
+    </div>
+    <div class="activity-list">
+      {% for act in recent_activity %}
+      <div class="activity-item">
+        <span class="status-pill {{ act.kind|lower }}">{{ act.kind }}</span>
+        <div class="activity-msg">{{ act.message }}</div>
+        <span class="activity-time">{{ act.event_time.strftime('%d %b %H:%M') }}</span>
+      </div>
+      {% else %}
+      <div class="muted">No recent activity logged yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+
+<div class="table-card mb-section">
+  <div class="table-head">
+    <div>
+      <h3>Popular Movies</h3>
+      <span class="panel-sub">Ranked by confirmed box-office revenue and seats allocated</span>
+    </div>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.reports') }}">Full Reports →</a>
+  </div>
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Movie</th><th>Rating</th><th>Bookings</th><th>Seats Sold</th><th>Revenue</th></tr>
+      </thead>
+      <tbody>
+        {% for m in movie_perf[:5] %}
+        <tr>
+          <td>
+            <div class="row-inline">
+              {% if m.poster_url %}<img class="mini-poster" src="{{ m.poster_url }}" alt="{{ m.title }}" loading="lazy">{% endif %}
+              <strong>{{ m.title }}</strong>
+            </div>
+          </td>
+          <td class="num-val">★ {{ '%.1f'|format(m.rating or 8.0) }}</td>
+          <td class="num-val">{{ m.bookings_count }}</td>
+          <td class="num-val">{{ m.seats_sold }}</td>
+          <td class="num-val"><strong>₹{{ '%.2f'|format(m.revenue) }}</strong></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="table-empty">No movie performance records found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="table-card">
+  <div class="table-head">
+    <div>
+      <h3>Recent Bookings</h3>
+      <span class="panel-sub">Latest 8 customer reservations</span>
+    </div>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.bookings') }}">Manage Bookings →</a>
+  </div>
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Reference</th><th>Customer</th><th>Movie & Venue</th><th>Seats</th><th>Amount</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for b in recent_bookings %}
+        <tr>
+          <td class="mono"><strong>{{ b.booking_reference }}</strong></td>
+          <td>{{ b.customer_name }}</td>
+          <td><strong>{{ b.movie_title }}</strong> <span class="muted">· {{ b.theatre_name }}</span></td>
+          <td class="seat-codes">{{ b.seat_names or '—' }}</td>
+          <td class="num-val">₹{{ '%.2f'|format(b.total_amount) }}</td>
+          <td><span class="status-pill {{ b.status|lower }}">{{ b.status }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6" class="table-empty">No bookings recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}" defer></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  if (!window.Chart) return;
+  const chartData = {{ charts|tojson }};
+  Chart.defaults.color = "#5b6b7f";
+  Chart.defaults.borderColor = "#e2e8f0";
+  Chart.defaults.font.family = "'Inter', -apple-system, sans-serif";
+  Chart.defaults.font.size = 11;
+
+  new Chart(document.getElementById("trendChart"), {
+    type: "line",
+    data: {
+      labels: chartData.trend.labels,
+      datasets: [
+        {
+          label: "Revenue (₹)",
+          data: chartData.trend.revenue,
+          borderColor: "#0f1d30",
+          backgroundColor: "rgba(15, 29, 48, 0.08)",
+          borderWidth: 2,
+          pointRadius: 2.5,
+          fill: true,
+          tension: 0.25,
+          yAxisID: "y"
+        },
+        {
+          label: "Bookings",
+          data: chartData.trend.bookings,
+          borderColor: "#e84a5f",
+          backgroundColor: "rgba(232, 74, 95, 0.14)",
+          borderWidth: 2,
+          pointRadius: 2.5,
+          tension: 0.25,
+          yAxisID: "y1"
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "top", align: "end" } },
+      scales: {
+        y: { beginAtZero: true, position: "left", ticks: { callback: (v) => "₹" + v } },
+        y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, ticks: { stepSize: 1 } }
+      }
+    }
+  });
+
+  new Chart(document.getElementById("movieChart"), {
+    type: "bar",
+    data: {
+      labels: chartData.movies.labels,
+      datasets: [{
+        label: "Revenue (₹)",
+        data: chartData.movies.revenue,
+        backgroundColor: "#0f1d30",
+        hoverBackgroundColor: "#e84a5f",
+        borderRadius: 4,
+        maxBarThickness: 36
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: (ctx) => ` Revenue: ₹${Number(ctx.parsed.y).toFixed(2)}` } }
+      },
+      scales: {
+        y: { beginAtZero: true, ticks: { callback: (v) => "₹" + v } }
+      }
+    }
+  });
+
+  new Chart(document.getElementById("occChart"), {
+    type: "bar",
+    data: {
+      labels: chartData.occupancy.labels,
+      datasets: [{
+        label: "Occupancy (%)",
+        data: chartData.occupancy.pct,
+        backgroundColor: "#1d9a6c",
+        borderRadius: 4,
+        maxBarThickness: 24
+      }]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => ` ${ctx.parsed.x}% seats occupied`
+          }
+        }
+      },
+      scales: {
+        x: { beginAtZero: true, max: 100, ticks: { callback: (v) => v + "%" } }
+      }
+    }
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,129 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Bookings Management — CineBook Admin{% endblock %}
+{% block breadcrumb %}Bookings{% endblock %}
+{% block page_title %}Bookings & Transactions{% endblock %}
+
+{% block admin_content %}
+<div class="table-card">
+  <div class="table-head">
+    <div>
+      <h3>All Bookings ({{ total_items }})</h3>
+      <span class="panel-sub">Search by booking reference or customer, filter by date & status, or export CSV</span>
+    </div>
+    <div class="row-actions">
+      <form class="toolbar-form" method="GET">
+        <input class="input-dark" type="search" name="q" value="{{ filters.q }}" placeholder="Ref, customer, movie..." data-debounce-submit>
+        <select class="select-dark" name="status" onchange="this.form.submit()">
+          <option value="">All Statuses</option>
+          <option value="Confirmed" {% if filters.status == 'Confirmed' %}selected{% endif %}>Confirmed</option>
+          <option value="Cancelled" {% if filters.status == 'Cancelled' %}selected{% endif %}>Cancelled</option>
+        </select>
+        <input class="input-dark" type="date" name="date_from" value="{{ filters.date_from }}" title="Booked From" aria-label="Booked From">
+        <input class="input-dark" type="date" name="date_to" value="{{ filters.date_to }}" title="Booked To" aria-label="Booked To">
+        <button class="btn btn-primary btn-sm" type="submit">Filter</button>
+        {% if filters.q or filters.status or filters.date_from or filters.date_to %}
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.bookings') }}">Reset</a>
+        {% endif %}
+      </form>
+      <a class="btn btn-secondary btn-sm"
+         href="{{ url_for('admin_bp.export_bookings_csv', q=filters.q, status=filters.status, date_from=filters.date_from, date_to=filters.date_to) }}">
+        <i data-lucide="download" class="icon-sm"></i> Export CSV
+      </a>
+    </div>
+  </div>
+
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Reference</th><th>Customer</th><th>Movie & Venue</th><th>Showtime</th><th>Seats</th><th>Amount</th><th>Status</th><th>Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for b in bookings %}
+        <tr>
+          <td class="mono"><strong>{{ b.booking_reference }}</strong></td>
+          <td>
+            <div><strong>{{ b.customer_name }}</strong></div>
+            <div class="muted text-xs">{{ b.customer_email }}</div>
+          </td>
+          <td>
+            <div><strong>{{ b.movie_title }}</strong></div>
+            <div class="muted text-xs">{{ b.theatre_name }} · {{ b.screen_name }}</div>
+          </td>
+          <td class="mono text-sm">{{ b.start_time.strftime('%d %b · %I:%M %p') }}</td>
+          <td class="seat-codes">{{ b.seat_names or '—' }}</td>
+          <td class="num-val"><strong>₹{{ '%.2f'|format(b.total_amount) }}</strong></td>
+          <td><span class="status-pill {{ b.status|lower }}">{{ b.status }}</span></td>
+          <td>
+            <div class="row-actions">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="openBookingDetail({{ b.booking_id }})">Details</button>
+              {% if b.status == 'Confirmed' %}
+              <form method="POST" action="{{ url_for('admin_bp.admin_cancel_booking', booking_id=b.booking_id) }}"
+                    data-confirm="Cancel booking {{ b.booking_reference }} and release seats?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-danger-soft btn-sm">Cancel</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="table-empty">No bookings found matching filters.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if total_pages > 1 %}
+  <div class="pagination-bar">
+    <span>Page {{ page }} of {{ total_pages }}</span>
+    <div class="row-actions">
+      {% if page > 1 %}<a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.bookings', page=page-1, q=filters.q, status=filters.status, date_from=filters.date_from, date_to=filters.date_to) }}">← Prev</a>{% endif %}
+      {% if page < total_pages %}<a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.bookings', page=page+1, q=filters.q, status=filters.status, date_from=filters.date_from, date_to=filters.date_to) }}">Next →</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Booking Detail Modal -->
+<div class="modal-backdrop" id="booking-detail-modal">
+  <div class="modal-box">
+    <div class="eyebrow">Reservation Record</div>
+    <h3 id="bd-ref" class="mono modal-title">CB...</h3>
+    <div id="bd-body" class="muted">Loading...</div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary btn-full" data-close-modal>Close</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script>
+function escHtml(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+async function openBookingDetail(bookingId) {
+  const modal = document.getElementById("booking-detail-modal");
+  const body = document.getElementById("bd-body");
+  document.getElementById("bd-ref").textContent = "Loading...";
+  body.innerHTML = "";
+  modal.classList.add("open");
+
+  const res = await fetch(`/admin/bookings/${bookingId}/json`);
+  if (!res.ok) { body.textContent = "Could not load booking details."; return; }
+  const d = await res.json();
+  document.getElementById("bd-ref").textContent = `${d.booking_reference} · ${d.status}`;
+  body.innerHTML = `
+    <div class="summary-line"><span>Customer</span><strong>${escHtml(d.customer)}</strong></div>
+    <div class="summary-line"><span>Movie</span><strong>${escHtml(d.movie)}</strong></div>
+    <div class="summary-line"><span>Venue</span><span>${escHtml(d.venue)}</span></div>
+    <div class="summary-line"><span>Showtime</span><span>${escHtml(d.showtime)}</span></div>
+    <div class="summary-line"><span>Booked At</span><span>${escHtml(d.booked_at)}</span></div>
+    ${d.cancelled_at ? `<div class="summary-line"><span>Cancelled At</span><span>${escHtml(d.cancelled_at)}</span></div>` : ""}
+    <div class="summary-total"><span>Total Amount</span><span class="num-val">${escHtml(d.total_amount)}</span></div>
+    <div class="form-section-title">Seat Breakdown</div>
+    ${(d.seats || []).map(s => `<div class="summary-line"><span>${escHtml(s.label)} (${escHtml(s.type)}) · ${escHtml(s.status)}</span><span class="num-val">${escHtml(s.price)}</span></div>`).join("")}
+  `;
+}
+</script>
+{% endblock %}

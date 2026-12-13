@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Notifications — {{ app_settings.site_name }}{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>Notifications</h1>
+    <p class="muted page-sub">
+      {% if unread_count %}
+        {{ unread_count }} unread update{{ '' if unread_count == 1 else 's' }} across bookings and account activity.
+      {% else %}
+        You are up to date with all booking and account updates.
+      {% endif %}
+    </p>
+  </div>
+  <div class="notif-head-actions">
+    {% if unread_count > 0 %}
+    <form method="POST" action="{{ url_for('notification_mark_all_read') }}" data-lock-submit>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-secondary btn-sm">Mark All as Read</button>
+    </form>
+    {% endif %}
+    <a class="btn btn-primary btn-sm" href="{{ url_for('my_bookings') }}">My Tickets</a>
+  </div>
+</header>
+
+<div class="tab-strip" role="navigation" aria-label="Notification filter">
+  <a class="tab-btn {% if filter_mode == 'all' %}active{% endif %}" href="{{ url_for('notifications_page') }}">
+    All Activity
+  </a>
+  <a class="tab-btn {% if filter_mode == 'unread' %}active{% endif %}" href="{{ url_for('notifications_page', filter='unread') }}">
+    Unread ({{ unread_count }})
+  </a>
+</div>
+
+{% if notifications %}
+  <div class="notif-list">
+    {% for n in notifications %}
+    {% set target_url = url_for('my_bookings', highlight=n.booking_reference) if n.booking_reference else (url_for('profile') if n.notification_type == 'account_update' else url_for('my_bookings')) %}
+    {% set ico = 'ticket' if n.notification_type == 'booking_confirmed' else ('x-circle' if n.notification_type == 'booking_cancelled' else ('credit-card' if n.notification_type in ('payment_success', 'payment_failed') else ('clock' if n.notification_type == 'booking_expired' else 'user-check'))) %}
+    <article class="notif-card {% if not n.is_read %}is-unread{% endif %}" id="notif-{{ n.id }}">
+      <div class="notif-icon type-{{ n.notification_type }}">
+        <i data-lucide="{{ ico }}" class="icon-sm"></i>
+      </div>
+
+      <div class="notif-body">
+        <div class="notif-top">
+          <h3 class="notif-title">
+            {% if not n.is_read %}<span class="notif-dot" aria-label="Unread"></span>{% endif %}
+            <a href="{{ target_url }}" class="notif-link-title" data-notif-id="{{ n.id }}" data-unread="{{ '0' if n.is_read else '1' }}">{{ n.title }}</a>
+          </h3>
+          <span class="notif-time mono">{{ n.created_at.strftime('%a, %d %b %Y · %I:%M %p') }}</span>
+        </div>
+        <p class="notif-message">{{ n.message }}</p>
+        <div class="notif-meta-row">
+          <a href="{{ target_url }}" class="notif-go-link" data-notif-id="{{ n.id }}" data-unread="{{ '0' if n.is_read else '1' }}">
+            {% if n.booking_reference %}
+              Open Booking <span class="mono">{{ n.booking_reference }}</span> →
+            {% elif n.notification_type == 'account_update' %}
+              View Account Profile →
+            {% else %}
+              View My Tickets →
+            {% endif %}
+          </a>
+        </div>
+      </div>
+
+      <div class="notif-actions">
+        {% if not n.is_read %}
+        <form method="POST" action="{{ url_for('notification_mark_read', notif_id=n.id) }}" data-lock-submit>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-secondary btn-sm">Mark Read</button>
+        </form>
+        {% else %}
+          <span class="notif-read-label">Read</span>
+        {% endif %}
+        <form method="POST" action="{{ url_for('notification_delete', notif_id=n.id) }}" data-lock-submit>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="btn btn-danger-soft btn-sm" aria-label="Delete notification">Dismiss</button>
+        </form>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+{% else %}
+  <div class="empty">
+    <p>{{ 'No unread notifications right now.' if filter_mode == 'unread' else 'You have no notifications yet.' }}</p>
+    <div class="empty-actions">
+      {% if filter_mode == 'unread' %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('notifications_page') }}">View All Notifications</a>
+      {% endif %}
+      <a class="btn btn-primary btn-sm" href="{{ url_for('index') }}">Browse Movies</a>
+    </div>
+  </div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,137 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Showtime Management — CineBook Admin{% endblock %}
+{% block breadcrumb %}Showtimes{% endblock %}
+{% block page_title %}Showtime Scheduler{% endblock %}
+
+{% block admin_content %}
+<div class="admin-split">
+  <form class="panel" method="POST" action="{{ url_for('admin_bp.add_show') }}" data-lock-submit>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="panel-head">
+      <div>
+        <div class="eyebrow">Schedule Showtime</div>
+        <h3>Create New Show</h3>
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="sh-movie">Movie *</label>
+      <select class="form-control" id="sh-movie" name="movie_id" required>
+        {% for m in active_movies %}
+          <option value="{{ m.movie_id }}">{{ m.title }} ({{ m.duration_minutes }}m · {{ m.language }})</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="sh-screen">Theatre & Screen *</label>
+      <select class="form-control" id="sh-screen" name="screen_id" required>
+        {% for sc in screens %}
+          <option value="{{ sc.screen_id }}">{{ sc.theatre_name }} — {{ sc.screen_name }} ({{ sc.seat_capacity }} seats)</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group">
+      <label for="sh-start">Start Date & Time *</label>
+      <input class="form-control" id="sh-start" name="start_time" type="datetime-local" required>
+      <span class="form-hint">Must be in the future; conflicts within the movie runtime + 20m buffer are rejected.</span>
+    </div>
+    <div class="three-col">
+      <div class="form-group">
+        <label for="sh-format">Format</label>
+        <select class="form-control" id="sh-format" name="format"><option>2D</option><option>3D</option><option>IMAX</option><option>4DX</option></select>
+      </div>
+      <div class="form-group">
+        <label for="sh-lang">Language</label>
+        <input class="form-control" id="sh-lang" name="language" placeholder="Auto">
+      </div>
+      <div class="form-group">
+        <label for="sh-price">Base Price (₹)</label>
+        <input class="form-control" id="sh-price" name="base_price" type="number" min="50" step="10" value="200" required>
+      </div>
+    </div>
+    <button class="btn btn-primary btn-full" type="submit">Schedule Show</button>
+  </form>
+
+  <div class="table-card">
+    <div class="table-head">
+      <div>
+        <h3>Shows ({{ total_items }})</h3>
+        <span class="panel-sub">Filter scheduled, completed, or cancelled shows by film</span>
+      </div>
+      <form class="toolbar-form" method="GET">
+        <select class="select-dark" name="status" onchange="this.form.submit()">
+          <option value="upcoming" {% if status_filter == 'upcoming' %}selected{% endif %}>Upcoming</option>
+          <option value="past" {% if status_filter == 'past' %}selected{% endif %}>Past / Completed</option>
+          <option value="cancelled" {% if status_filter == 'cancelled' %}selected{% endif %}>Cancelled</option>
+          <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Shows</option>
+        </select>
+        <select class="select-dark" name="movie_id" onchange="this.form.submit()">
+          <option value="">All Movies</option>
+          {% for m in active_movies %}
+            <option value="{{ m.movie_id }}" {% if movie_filter == m.movie_id %}selected{% endif %}>{{ m.title }}</option>
+          {% endfor %}
+        </select>
+        {% if status_filter != 'upcoming' or movie_filter %}
+          <a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.shows') }}">Reset</a>
+        {% endif %}
+      </form>
+    </div>
+
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Movie</th><th>Venue</th><th>Showtime</th><th>Format / Base</th><th>Occupancy</th><th>Status</th><th>Action</th></tr>
+        </thead>
+        <tbody>
+          {% for s in shows %}
+          {% set pct = ((s.booked_seats / s.total_seats) * 100)|round(0)|int if s.total_seats else 0 %}
+          <tr>
+            <td><strong>{{ s.title }}</strong></td>
+            <td>
+              <div>{{ s.theatre_name }}</div>
+              <div class="muted text-xs">{{ s.screen_name }}</div>
+            </td>
+            <td>
+              <div>{{ s.start_time.strftime('%d %b %Y') }}</div>
+              <div class="muted text-xs mono">{{ s.start_time.strftime('%I:%M %p') }}</div>
+            </td>
+            <td>
+              <span class="badge">{{ s.format }}</span>
+              <span class="num-val text-sm">₹{{ '%.0f'|format(s.base_price) }}</span>
+            </td>
+            <td class="occ-cell">
+              <div class="occ-text">{{ s.booked_seats }} / {{ s.total_seats }} ({{ pct }}%)</div>
+              <div class="occ-bar"><div class="occ-fill" style="width:{{ pct }}%"></div></div>
+            </td>
+            <td><span class="status-pill {{ s.status|lower }}">{{ s.status }}</span></td>
+            <td>
+              {% if s.status == 'Scheduled' %}
+              <form method="POST" action="{{ url_for('admin_bp.cancel_show', show_id=s.show_id) }}"
+                    data-confirm="Cancel this show and release any booked seats?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-danger-soft btn-sm">Cancel</button>
+              </form>
+              {% else %}
+                <span class="muted">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="7" class="table-empty">No shows matched your filter.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {% if total_pages > 1 %}
+    <div class="pagination-bar">
+      <span>Page {{ page }} of {{ total_pages }}</span>
+      <div class="row-actions">
+        {% if page > 1 %}<a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.shows', page=page-1, status=status_filter, movie_id=movie_filter or '') }}">← Prev</a>{% endif %}
+        {% if page < total_pages %}<a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.shows', page=page+1, status=status_filter, movie_id=movie_filter or '') }}">Next →</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

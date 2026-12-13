@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}My Profile — {{ app_settings.site_name }}{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>My Profile</h1>
+    <p class="muted page-sub">Member since {{ user.created_at.strftime('%d %b %Y') }} · {{ user.email }}</p>
+  </div>
+  <a class="btn btn-secondary btn-sm" href="{{ url_for('my_bookings') }}">My Tickets →</a>
+</header>
+
+<section class="account-summary-bar" aria-label="Account booking summary">
+  <div class="account-stat">
+    <span class="account-stat-label">Total Bookings</span>
+    <strong class="account-stat-value mono">{{ stats.total_bookings or 0 }}</strong>
+  </div>
+  <div class="account-stat">
+    <span class="account-stat-label">Confirmed</span>
+    <strong class="account-stat-value mono">{{ stats.confirmed_bookings or 0 }}</strong>
+  </div>
+  <div class="account-stat">
+    <span class="account-stat-label">Total Spent</span>
+    <strong class="account-stat-value mono">₹{{ '%.2f'|format(stats.total_spent or 0) }}</strong>
+  </div>
+</section>
+
+<div class="profile-grid">
+  <form class="panel" method="POST" data-lock-submit>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="update_info">
+    <h2 class="panel-title">Account Information</h2>
+
+    <div class="form-group">
+      <label for="pf-name">Full Name</label>
+      <input class="form-control" id="pf-name" name="name" value="{{ user.name }}" required>
+    </div>
+    <div class="form-group">
+      <label for="pf-email">Email Address</label>
+      <input class="form-control" id="pf-email" value="{{ user.email }}" disabled>
+    </div>
+    <div class="two-col">
+      <div class="form-group">
+        <label for="pf-role">Account Type</label>
+        <input class="form-control" id="pf-role" value="{{ user.role|capitalize }}" disabled>
+      </div>
+      <div class="form-group">
+        <label for="pf-status">Account Status</label>
+        <input class="form-control" id="pf-status" value="{{ user.status }}" disabled>
+      </div>
+    </div>
+    <button class="btn btn-primary" type="submit">Save Profile</button>
+  </form>
+
+  <form class="panel" method="POST" data-lock-submit>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="change_password">
+    <h2 class="panel-title">Change Password</h2>
+
+    <div class="form-group">
+      <label for="pf-cur-pw">Current Password</label>
+      <div class="password-field">
+        <input class="form-control" id="pf-cur-pw" name="current_password" type="password" required>
+        <button type="button" class="pw-toggle" data-toggle-pw="pf-cur-pw" aria-label="Show password">Show</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="pf-new-pw">New Password</label>
+      <div class="password-field">
+        <input class="form-control" id="pf-new-pw" name="new_password" type="password" minlength="8" required placeholder="8+ chars, upper, lower, number">
+        <button type="button" class="pw-toggle" data-toggle-pw="pf-new-pw" aria-label="Show password">Show</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label for="pf-conf-pw">Confirm New Password</label>
+      <div class="password-field">
+        <input class="form-control" id="pf-conf-pw" name="confirm_password" type="password" minlength="8" required>
+        <button type="button" class="pw-toggle" data-toggle-pw="pf-conf-pw" aria-label="Show password">Show</button>
+      </div>
+    </div>
+    <button class="btn btn-secondary" type="submit">Update Password</button>
+  </form>
+</div>
+
+<section class="table-card profile-history">
+  <div class="table-head">
+    <h2 class="panel-title-sm">Recent Booking Activity</h2>
+    <a class="book-cta" href="{{ url_for('my_bookings') }}">See all tickets →</a>
+  </div>
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Reference</th><th>Movie</th><th>Showtime</th><th>Amount</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for b in recent_bookings %}
+        <tr>
+          <td class="mono table-ref">{{ b.booking_reference }}</td>
+          <td><strong>{{ b.title }}</strong></td>
+          <td class="muted">{{ b.start_time.strftime('%d %b %Y · %I:%M %p') }}</td>
+          <td class="mono">₹{{ '%.2f'|format(b.total_amount) }}</td>
+          <td><span class="status-pill {{ b.status|lower }}">{{ b.status }}</span></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="muted table-empty">No bookings recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends "emails/base_email.html" %}
+{% block email_title %}Booking Confirmed — {{ b.booking_reference }}{% endblock %}
+{% block email_kicker %}M-Ticket Confirmation{% endblock %}
+
+{% block email_body %}
+<p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#166534;">Confirmed Reservation</p>
+<h1 style="margin:0 0 10px;font-size:22px;line-height:1.25;color:#0f1d30;">{{ b.title }}</h1>
+<p style="margin:0 0 20px;font-size:14px;line-height:1.6;color:#334155;">
+  Hi {{ b.customer_name }}, your reservation is confirmed. Present your booking reference or QR pass from <strong>My Tickets</strong> at the auditorium entrance.
+</p>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #e2e8f0;border-radius:8px;border-collapse:separate;margin-bottom:20px;background-color:#f8fafc;">
+  <tr>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#5b6b7f;width:36%;">Booking Reference</td>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:14px;font-weight:700;font-family:monospace;color:#0f1d30;">{{ b.booking_reference }}</td>
+  </tr>
+  <tr>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#5b6b7f;">Theatre &amp; Screen</td>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:600;color:#0f1d30;">{{ b.theatre_name }} · {{ b.screen_name }}</td>
+  </tr>
+  <tr>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#5b6b7f;">Show Date &amp; Time</td>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:600;color:#0f1d30;">{{ b.showtime_str }} ({{ b.format }} · {{ b.language }})</td>
+  </tr>
+  <tr>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#5b6b7f;">Selected Seats</td>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:13px;font-weight:700;font-family:monospace;color:#0f1d30;">{{ b.seat_names }}</td>
+  </tr>
+  <tr>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#5b6b7f;">Total Amount</td>
+    <td style="padding:12px 16px;border-bottom:1px solid #e2e8f0;font-size:14px;font-weight:700;font-family:monospace;color:#0f1d30;">₹{{ '%.2f'|format(b.total_amount) }}</td>
+  </tr>
+  <tr>
+    <td style="padding:12px 16px;font-size:12px;color:#5b6b7f;">Booking Status</td>
+    <td style="padding:12px 16px;font-size:12px;font-weight:700;color:#166534;">{{ b.status }}</td>
+  </tr>
+</table>
+
+<p style="margin:0 0 18px;font-size:12.5px;line-height:1.5;color:#5b6b7f;">
+  Signed Verification Pass: <span style="font-family:monospace;color:#0f1d30;">{{ b.qr_payload }}</span>
+</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0">
+  <tr>
+    <td style="background-color:#e84a5f;border-radius:6px;">
+      <a href="{{ tickets_url }}" style="display:inline-block;padding:11px 22px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Open M-Ticket Pass</a>
+    </td>
+  </tr>
+</table>
+{% endblock %}

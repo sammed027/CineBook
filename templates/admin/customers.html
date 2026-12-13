@@ -1,0 +1,120 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Customers Management — CineBook Admin{% endblock %}
+{% block breadcrumb %}Customers{% endblock %}
+{% block page_title %}Customer Accounts{% endblock %}
+
+{% block admin_content %}
+<div class="table-card">
+  <div class="table-head">
+    <div>
+      <h3>Registered Customers ({{ total_items }})</h3>
+      <span class="panel-sub">Inspect booking history or activate / deactivate customer accounts</span>
+    </div>
+    <form class="toolbar-form" method="GET">
+      <input class="input-dark" type="search" name="q" value="{{ q }}" placeholder="Search name or email..." data-debounce-submit>
+      <select class="select-dark" name="status" onchange="this.form.submit()">
+        <option value="">All Accounts</option>
+        <option value="Active" {% if status_filter == 'Active' %}selected{% endif %}>Active</option>
+        <option value="Inactive" {% if status_filter == 'Inactive' %}selected{% endif %}>Inactive</option>
+      </select>
+      {% if q or status_filter %}
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.customers') }}">Reset</a>
+      {% endif %}
+    </form>
+  </div>
+
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Customer</th><th>Email</th><th>Joined</th><th>Bookings</th><th>Total Spent</th><th>Status</th><th>Actions</th></tr>
+      </thead>
+      <tbody>
+        {% for c in customers %}
+        <tr>
+          <td><strong>{{ c.name }}</strong></td>
+          <td class="muted">{{ c.email }}</td>
+          <td class="muted mono text-sm">{{ c.created_at.strftime('%d %b %Y') }}</td>
+          <td class="num-val">{{ c.total_bookings }}</td>
+          <td class="num-val"><strong>₹{{ '%.2f'|format(c.total_spent) }}</strong></td>
+          <td><span class="status-pill {{ c.status|lower }}">{{ c.status }}</span></td>
+          <td>
+            <div class="row-actions">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="openCustomerHistory({{ c.user_id }})">History</button>
+              <form method="POST" action="{{ url_for('admin_bp.toggle_customer_status', user_id=c.user_id) }}"
+                    data-confirm="Toggle active status for {{ c.name }}?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn-sm {{ 'btn-danger-soft' if c.status == 'Active' else 'btn-secondary' }}">
+                  {{ 'Deactivate' if c.status == 'Active' else 'Activate' }}
+                </button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="table-empty">No customers found matching your filter.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if total_pages > 1 %}
+  <div class="pagination-bar">
+    <span>Page {{ page }} of {{ total_pages }}</span>
+    <div class="row-actions">
+      {% if page > 1 %}<a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.customers', page=page-1, q=q, status=status_filter) }}">← Prev</a>{% endif %}
+      {% if page < total_pages %}<a class="btn btn-secondary btn-sm" href="{{ url_for('admin_bp.customers', page=page+1, q=q, status=status_filter) }}">Next →</a>{% endif %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Customer History Modal -->
+<div class="modal-backdrop" id="customer-history-modal">
+  <div class="modal-box">
+    <div class="eyebrow">Customer Booking History</div>
+    <h3 id="ch-name" class="modal-title">Customer</h3>
+    <p id="ch-meta" class="muted mb-section"></p>
+    <div id="ch-list" class="modal-scroll-list"></div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary btn-full" data-close-modal>Close</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script>
+function escHtml(v) {
+  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+async function openCustomerHistory(userId) {
+  const modal = document.getElementById("customer-history-modal");
+  const list = document.getElementById("ch-list");
+  document.getElementById("ch-name").textContent = "Loading...";
+  document.getElementById("ch-meta").textContent = "";
+  list.innerHTML = "";
+  modal.classList.add("open");
+
+  const res = await fetch(`/admin/customers/${userId}/json`);
+  if (!res.ok) { list.textContent = "Could not load customer history."; return; }
+  const d = await res.json();
+  document.getElementById("ch-name").textContent = d.name;
+  document.getElementById("ch-meta").textContent = `${d.email} · ${d.status} · Joined ${d.joined}`;
+
+  list.innerHTML = d.history.length
+    ? d.history.map(h => `
+        <div class="activity-item">
+          <div class="activity-msg">
+            <strong>${escHtml(h.movie)}</strong> <span class="mono muted text-xs">(${escHtml(h.ref)})</span>
+            <div class="muted text-xs">${escHtml(h.showtime)} · Seats: ${escHtml(h.seats)}</div>
+          </div>
+          <div style="text-align:right;">
+            <strong class="num-val">${escHtml(h.amount)}</strong>
+            <div><span class="status-pill ${escHtml(h.status.toLowerCase())}">${escHtml(h.status)}</span></div>
+          </div>
+        </div>
+      `).join("")
+    : '<div class="muted">No bookings recorded for this customer.</div>';
+}
+</script>
+{% endblock %}

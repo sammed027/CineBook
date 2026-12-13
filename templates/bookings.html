@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}My Tickets — {{ app_settings.site_name }}{% endblock %}
+
+{% block content %}
+<header class="page-header">
+  <div>
+    <h1>My Tickets</h1>
+    <p class="muted page-sub">Cancellations are permitted up to {{ cutoff_minutes }} minutes before showtime.</p>
+  </div>
+  <a class="btn btn-primary btn-sm" href="{{ url_for('index') }}">Book Another Movie</a>
+</header>
+
+<div class="tab-strip" role="tablist" aria-label="Ticket categories">
+  <button type="button" class="tab-btn active" data-tab="upcoming">Upcoming ({{ upcoming|length }})</button>
+  <button type="button" class="tab-btn" data-tab="completed">Completed ({{ completed|length }})</button>
+  <button type="button" class="tab-btn" data-tab="cancelled">Cancelled ({{ cancelled|length }})</button>
+</div>
+
+{% macro render_ticket_list(items, empty_msg) %}
+  {% if items %}
+    <div class="ticket-grid">
+      {% for b in items %}
+      <article class="eticket {% if b.status == 'Cancelled' %}eticket-cancelled{% endif %} {% if highlight_ref and b.booking_reference == highlight_ref %}highlighted{% endif %}">
+        <div class="eticket-poster">
+          {% if b.poster_url %}
+            <img src="{{ b.poster_url }}" alt="{{ b.title }} poster" loading="lazy" onerror="this.style.display='none'">
+          {% else %}
+            <div class="poster-fallback">{{ b.title }}</div>
+          {% endif %}
+        </div>
+
+        <div class="eticket-body">
+          <div>
+            <div class="eticket-meta-top">
+              <span class="status-pill {{ b.status|lower }}">{{ b.status }}</span>
+              <span class="mono eticket-ref">{{ b.booking_reference }}</span>
+              <span class="eticket-format">{{ b.format or '2D' }} · {{ b.language or 'English' }}</span>
+            </div>
+            <h3>{{ b.title }}</h3>
+            <p class="eticket-venue">{{ b.theatre_name }} · {{ b.screen_name }} · {{ b.location }}</p>
+          </div>
+
+          <dl class="eticket-facts">
+            <div>
+              <dt>Showtime</dt>
+              <dd>{{ b.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}</dd>
+            </div>
+            <div>
+              <dt>Seats ({{ b.seat_count }})</dt>
+              <dd class="eticket-seats mono">{{ b.seat_names or '—' }}</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="eticket-stub">
+          <div class="stub-amount-wrap">
+            <span class="stub-label">Total Paid</span>
+            <strong class="stub-amount mono">₹{{ '%.2f'|format(b.total_amount) }}</strong>
+          </div>
+
+          <div class="stub-actions">
+            {% if b.status == 'Confirmed' %}
+            <button
+              type="button"
+              class="btn btn-stub btn-sm btn-full"
+              data-open-ticket
+              data-ref="{{ b.booking_reference }}"
+              data-qr="{{ b.qr_payload }}"
+              data-title="{{ b.title }}"
+              data-venue="{{ b.theatre_name }} · {{ b.screen_name }}"
+              data-time="{{ b.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}"
+              data-seats="{{ b.seat_names or '—' }}"
+              data-amount="₹{{ '%.2f'|format(b.total_amount) }}"
+            >
+              <i data-lucide="qr-code" class="icon-sm"></i> View M-Ticket
+            </button>
+            {% endif %}
+
+            {% if b.can_cancel %}
+            <form method="POST" action="{{ url_for('cancel', booking_id=b.booking_id) }}"
+                  onsubmit="return confirm('Cancel booking {{ b.booking_reference }} and release seats?')" data-lock-submit>
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn-stub-danger btn-sm btn-full">Cancel Ticket</button>
+            </form>
+            {% elif b.status == 'Cancelled' and b.cancelled_at %}
+              <span class="stub-note">Cancelled {{ b.cancelled_at.strftime('%d %b %Y') }}</span>
+            {% elif b.status == 'Confirmed' %}
+              <span class="stub-note">Entry pass active</span>
+            {% endif %}
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="empty">
+      <p>{{ empty_msg }}</p>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('index') }}">Browse Movies</a>
+    </div>
+  {% endif %}
+{% endmacro %}
+
+<div class="tab-pane active" id="tab-upcoming">
+  {{ render_ticket_list(upcoming, "No upcoming movie tickets.") }}
+</div>
+<div class="tab-pane" id="tab-completed">
+  {{ render_ticket_list(completed, "No completed shows in your history yet.") }}
+</div>
+<div class="tab-pane" id="tab-cancelled">
+  {{ render_ticket_list(cancelled, "No cancelled bookings.") }}
+</div>
+
+<!-- Digital M-Ticket QR Modal -->
+<div class="modal-backdrop" id="eticket-modal" role="dialog" aria-modal="true" aria-labelledby="tk-title">
+  <div class="modal-box modal-ticket">
+    <div class="ticket-modal-head">
+      <span class="modal-kicker">Digital M-Ticket</span>
+      <span class="status-pill confirmed">Confirmed</span>
+    </div>
+    <h3 id="tk-title" class="ticket-modal-title">Movie</h3>
+    <p id="tk-venue" class="muted ticket-modal-venue">Venue</p>
+
+    <div class="qr-box">
+      <div id="tk-qr"></div>
+    </div>
+    <p class="ticket-qr-note">Present this QR pass at the cinema entrance</p>
+
+    <div class="modal-details">
+      <div class="summary-line"><span>Booking Ref</span><strong id="tk-ref" class="summary-strong mono">CB000</strong></div>
+      <div class="summary-line"><span>Showtime</span><strong id="tk-time" class="summary-strong">—</strong></div>
+      <div class="summary-line"><span>Seats</span><strong id="tk-seats" class="total-amount mono">—</strong></div>
+      <div class="summary-line"><span>Paid</span><strong id="tk-amount" class="summary-strong mono">₹0.00</strong></div>
+    </div>
+
+    <button type="button" class="btn btn-primary btn-full" data-close-modal>Done</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='vendor/qrcode.min.js') }}" defer></script>
+{% endblock %}

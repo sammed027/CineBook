@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}Select Seats — {{ show.title }} · {{ app_settings.site_name }}{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{{ url_for('movie_detail', movie_id=show.movie_id) }}">
+  <i data-lucide="arrow-left" class="icon-sm"></i> Back to {{ show.title }} showtimes
+</a>
+
+<header class="seat-page-header">
+  <div>
+    <h1>{{ show.title }}</h1>
+    <p class="seat-show-meta">
+      <span>{{ show.theatre_name }} · {{ show.screen_name }}</span>
+      <span aria-hidden="true">·</span>
+      <span>{{ show.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}</span>
+      <span aria-hidden="true">·</span>
+      <span>{{ show.format }} · {{ show.language }}</span>
+    </p>
+  </div>
+  <div class="seat-open-count mono">
+    <span class="avail-dot ok"></span>
+    {{ available_count }} / {{ total_seats }} seats available
+  </div>
+</header>
+
+<form method="POST" action="{{ url_for('book') }}" id="booking-form" data-fee-pct="{{ fee_pct }}" data-lock-submit>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="show_id" value="{{ show.show_id }}">
+
+  <div class="seat-page-grid">
+    <section class="auditorium-card" aria-label="Cinema auditorium seat map">
+      <div class="screen-arc">SCREEN THIS WAY</div>
+
+      <div class="seat-legend" role="list" aria-label="Seat status legend">
+        <span role="listitem"><i class="seat-dot available" aria-hidden="true"></i> Available</span>
+        <span role="listitem"><i class="seat-dot selected" aria-hidden="true"></i> Selected</span>
+        <span role="listitem"><i class="seat-dot booked" aria-hidden="true">×</i> Booked</span>
+      </div>
+
+      <div class="auditorium-scroll">
+        {% for tier in tiers %}
+        <div class="tier-block tier-{{ tier.key }}">
+          <div class="tier-head">
+            <span class="tier-name">{{ tier.label }}</span>
+            <span class="tier-price mono">₹{{ '%.0f'|format(tier.price) }}</span>
+          </div>
+          <div class="seat-rows">
+            {% for row_label, row_seats in tier.rows %}
+            <div class="seat-row">
+              <span class="row-label mono">{{ row_label }}</span>
+              {% for seat in row_seats %}
+                {% if loop.index == ((row_seats|length // 2) + 1) %}<span class="aisle-gap" aria-hidden="true"></span>{% endif %}
+                <label class="seat-wrap">
+                  <input
+                    type="checkbox"
+                    name="seat_ids"
+                    value="{{ seat.seat_id }}"
+                    data-price="{{ '%.2f'|format(seat.computed_price) }}"
+                    data-label="{{ row_label }}{{ seat.seat_number }}"
+                    data-tier="{{ tier.label }}"
+                    aria-label="Seat {{ row_label }}{{ seat.seat_number }}, {{ tier.label }}, ₹{{ '%.0f'|format(seat.computed_price) }}{% if seat.is_booked %}, Booked{% endif %}"
+                    {% if seat.is_booked %}disabled{% endif %}
+                  >
+                  <span
+                    class="seat {{ seat.seat_type }} {% if seat.is_booked %}booked{% else %}available{% endif %}"
+                    title="{{ row_label }}{{ seat.seat_number }} · {{ tier.label }} · ₹{{ '%.0f'|format(seat.computed_price) }}"
+                    aria-hidden="true"
+                  >{% if seat.is_booked %}×{% else %}{{ seat.seat_number }}{% endif %}</span>
+                </label>
+              {% endfor %}
+              <span class="row-label mono">{{ row_label }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <aside class="checkout-card" id="booking-summary">
+      <div class="checkout-show">
+        {% if show.poster_url %}
+          <img src="{{ show.poster_url }}" alt="{{ show.title }} poster" onerror="this.style.display='none'">
+        {% endif %}
+        <div class="checkout-show-info">
+          <h3>{{ show.title }}</h3>
+          <p class="checkout-show-meta">{{ show.theatre_name }} · {{ show.screen_name }}</p>
+          <p class="checkout-show-meta">{{ show.start_time.strftime('%d %b %Y · %I:%M %p') }} · {{ show.format }}</p>
+        </div>
+      </div>
+
+      <div class="summary-section">
+        <div class="summary-line">
+          <span>Selected Seats</span>
+          <strong id="selected-count" class="summary-strong mono">0 seats</strong>
+        </div>
+        <div class="selected-seat-list" id="selected-pills">
+          <p class="seat-empty-note">Select one or more available seats from the auditorium map.</p>
+        </div>
+      </div>
+
+      <div class="summary-breakdown">
+        <div class="summary-line">
+          <span>Ticket Subtotal</span>
+          <span id="subtotal-price" class="mono">₹0.00</span>
+        </div>
+        <div class="summary-line">
+          <span>Convenience Fee {% if fee_pct > 0 %}({{ fee_pct }}%){% endif %}</span>
+          <span id="fee-price" class="mono">₹0.00</span>
+        </div>
+      </div>
+
+      <div class="summary-total">
+        <span>Total Payable</span>
+        <span id="total-price" class="total-amount mono">₹0.00</span>
+      </div>
+
+      <div class="summary-cta">
+        {% if current_user %}
+          <button type="button" id="open-checkout-modal" class="btn btn-primary btn-full" disabled>
+            Continue to Checkout
+          </button>
+        {% else %}
+          <a href="{{ url_for('login', next=request.full_path) }}" class="btn btn-primary btn-full">
+            Sign in to Book Seats
+          </a>
+        {% endif %}
+      </div>
+
+      <p class="summary-footnote">
+        Seats are verified and locked via MySQL InnoDB row transactions upon confirmation. Max 10 seats per booking.
+      </p>
+    </aside>
+  </div>
+
+  <!-- Compact Mobile Sticky Selection Bar -->
+  <div class="mobile-checkout-bar">
+    <div class="mobile-checkout-info">
+      <span id="mobile-selected-count" class="mobile-bar-count">0 seats selected</span>
+      <strong id="mobile-total-price" class="mono">₹0.00</strong>
+    </div>
+    {% if current_user %}
+      <button type="button" id="mobile-checkout-btn" class="btn btn-primary btn-sm" disabled>
+        Continue →
+      </button>
+    {% else %}
+      <a href="{{ url_for('login', next=request.full_path) }}" class="btn btn-primary btn-sm">Sign in →</a>
+    {% endif %}
+  </div>
+
+  <!-- Simulated Payment & Confirmation Modal -->
+  <div class="modal-backdrop" id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-modal-title">
+    <div class="modal-box">
+      <div class="modal-kicker">Simulated Demo Checkout</div>
+      <h3 id="checkout-modal-title" class="modal-title">Confirm Booking</h3>
+      <p class="muted modal-sub">
+        No real payment is processed. Selected seats will be locked atomically in the database.
+      </p>
+
+      <div class="modal-details">
+        <div class="summary-line"><span>Movie</span><strong class="summary-strong">{{ show.title }}</strong></div>
+        <div class="summary-line"><span>Theatre</span><span>{{ show.theatre_name }} · {{ show.screen_name }}</span></div>
+        <div class="summary-line"><span>Showtime</span><span>{{ show.start_time.strftime('%a, %d %b · %I:%M %p') }}</span></div>
+        <div class="summary-line"><span>Seats</span><strong id="modal-seats" class="summary-strong mono">—</strong></div>
+        <div class="summary-line"><span>Convenience Fee</span><span id="modal-fee" class="mono">₹0.00</span></div>
+        <div class="summary-total">
+          <span>Total Amount</span>
+          <span id="modal-total" class="total-amount mono">₹0.00</span>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <button type="button" class="btn btn-secondary" data-close-modal>Go Back</button>
+        <button type="submit" class="btn btn-primary">Confirm Booking</button>
+      </div>
+    </div>
+  </div>
+</form>
+{% endblock %}

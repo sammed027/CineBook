@@ -1,0 +1,162 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Reports & Analytics — CineBook Admin{% endblock %}
+{% block breadcrumb %}Reports{% endblock %}
+{% block page_title %}Reports & Performance Analytics{% endblock %}
+
+{% block admin_content %}
+<div class="admin-page-head">
+  <div class="segmented-tabs" role="navigation" aria-label="Revenue granularity">
+    <a class="chip {% if granularity == 'daily' %}active{% endif %}" href="{{ url_for('admin_bp.reports', granularity='daily') }}">Daily Revenue</a>
+    <a class="chip {% if granularity == 'weekly' %}active{% endif %}" href="{{ url_for('admin_bp.reports', granularity='weekly') }}">Weekly Revenue</a>
+    <a class="chip {% if granularity == 'monthly' %}active{% endif %}" href="{{ url_for('admin_bp.reports', granularity='monthly') }}">Monthly Revenue</a>
+  </div>
+  <a class="btn btn-primary btn-sm" href="{{ url_for('admin_bp.export_reports_csv') }}">
+    <i data-lucide="download" class="icon-sm"></i> Export Performance CSV
+  </a>
+</div>
+
+<div class="kpi-grid kpi-grid-3">
+  <div class="kpi-card">
+    <div class="kpi-head">
+      <span class="kpi-label">Confirmed Bookings</span>
+      <i data-lucide="check-circle-2" class="icon-sm kpi-icon"></i>
+    </div>
+    <div class="kpi-value kpi-value-mint">{{ cancel_stats.confirmed or 0 }}</div>
+    <div class="kpi-sub">Out of {{ cancel_stats.total or 0 }} total reservations</div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-head">
+      <span class="kpi-label">Cancellation Count</span>
+      <i data-lucide="x-circle" class="icon-sm kpi-icon"></i>
+    </div>
+    <div class="kpi-value">{{ cancel_stats.cancelled or 0 }}</div>
+    <div class="kpi-sub">
+      {% set rate = (((cancel_stats.cancelled or 0) / (cancel_stats.total or 1)) * 100)|round(1) if cancel_stats.total else 0 %}
+      {{ rate }}% cancellation rate
+    </div>
+  </div>
+
+  <div class="kpi-card">
+    <div class="kpi-head">
+      <span class="kpi-label">Cancelled Value</span>
+      <i data-lucide="rotate-ccw" class="icon-sm kpi-icon"></i>
+    </div>
+    <div class="kpi-value kpi-value-coral">₹{{ '%.2f'|format(cancel_stats.cancelled_value or 0) }}</div>
+    <div class="kpi-sub">Released back into active seat inventory</div>
+  </div>
+</div>
+
+<div class="panel mb-section">
+  <div class="panel-head">
+    <div>
+      <div class="eyebrow">Time-Series Revenue</div>
+      <h3>Revenue & Confirmed Bookings ({{ granularity|capitalize }})</h3>
+    </div>
+  </div>
+  <div class="chart-box"><canvas id="repChart"></canvas></div>
+</div>
+
+<div class="charts-grid charts-grid-even">
+  <div class="table-card">
+    <div class="table-head">
+      <h3>Movie Performance</h3>
+    </div>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Movie</th><th>Shows</th><th>Tickets</th><th>Revenue</th></tr></thead>
+        <tbody>
+          {% for m in movie_report %}
+          <tr>
+            <td>
+              <strong>{{ m.title }}</strong>
+              <div class="muted text-xs">{{ m.genre }} · {{ m.language }}</div>
+            </td>
+            <td class="num-val">{{ m.shows_count }}</td>
+            <td class="num-val">{{ m.tickets_sold }}</td>
+            <td class="num-val"><strong>₹{{ '%.2f'|format(m.revenue) }}</strong></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="table-empty">No movie performance data yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="table-card">
+    <div class="table-head">
+      <h3>Theatre Performance</h3>
+    </div>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Theatre</th><th>Screens / Shows</th><th>Bookings</th><th>Revenue</th></tr></thead>
+        <tbody>
+          {% for t in theatre_report %}
+          <tr>
+            <td>
+              <strong>{{ t.theatre_name }}</strong>
+              <div class="muted text-xs">{{ t.location }}</div>
+            </td>
+            <td class="num-val">{{ t.screens_count }} / {{ t.shows_count }}</td>
+            <td class="num-val">{{ t.confirmed_bookings }}</td>
+            <td class="num-val"><strong>₹{{ '%.2f'|format(t.revenue) }}</strong></td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="table-empty">No theatre performance data yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}" defer></script>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  if (!window.Chart) return;
+  const series = {{ revenue_series|tojson }};
+  Chart.defaults.color = "#5b6b7f";
+  Chart.defaults.borderColor = "#e2e8f0";
+  Chart.defaults.font.family = "'Inter', -apple-system, sans-serif";
+  Chart.defaults.font.size = 11;
+
+  new Chart(document.getElementById("repChart"), {
+    type: "bar",
+    data: {
+      labels: series.map(r => r.period_label),
+      datasets: [
+        {
+          label: "Revenue (₹)",
+          data: series.map(r => Number(r.revenue)),
+          backgroundColor: "#0f1d30",
+          borderRadius: 4,
+          maxBarThickness: 36,
+          yAxisID: "y"
+        },
+        {
+          label: "Confirmed Bookings",
+          data: series.map(r => Number(r.confirmed_count)),
+          backgroundColor: "#1d9a6c",
+          borderRadius: 4,
+          maxBarThickness: 36,
+          yAxisID: "y1"
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: { legend: { position: "top", align: "end" } },
+      scales: {
+        y: { beginAtZero: true, position: "left", ticks: { callback: (v) => "₹" + v } },
+        y1: { beginAtZero: true, position: "right", grid: { drawOnChartArea: false }, ticks: { stepSize: 1 } }
+      }
+    }
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <title>{% block title %}Admin Console — {{ app_settings.site_name }}{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}">
+</head>
+<body class="admin-body">
+  <aside class="admin-sidebar" id="admin-sidebar" aria-label="Admin navigation">
+    <div class="sidebar-brand">
+      <a class="brand" href="{{ url_for('admin_bp.overview') }}">
+        <span class="brand-mark"><i data-lucide="clapperboard" class="icon-md"></i></span>
+        <span>{{ app_settings.site_name[:4] }}<em>Admin</em></span>
+      </a>
+      <button type="button" class="sidebar-close" id="sidebar-close" aria-label="Close sidebar">
+        <i data-lucide="x" class="icon-sm"></i>
+      </button>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="sidebar-section-label">Analytics</div>
+      <a class="sidebar-link {% if active_nav == 'overview' %}active{% endif %}" href="{{ url_for('admin_bp.overview') }}">
+        <i data-lucide="layout-dashboard" class="icon-sm"></i> Overview
+      </a>
+      <a class="sidebar-link {% if active_nav == 'reports' %}active{% endif %}" href="{{ url_for('admin_bp.reports') }}">
+        <i data-lucide="bar-chart-3" class="icon-sm"></i> Reports & Analytics
+      </a>
+
+      <div class="sidebar-section-label">Operations</div>
+      <a class="sidebar-link {% if active_nav == 'movies' %}active{% endif %}" href="{{ url_for('admin_bp.movies') }}">
+        <i data-lucide="film" class="icon-sm"></i> Movies
+      </a>
+      <a class="sidebar-link {% if active_nav == 'theatres' %}active{% endif %}" href="{{ url_for('admin_bp.theatres') }}">
+        <i data-lucide="building-2" class="icon-sm"></i> Theatres & Screens
+      </a>
+      <a class="sidebar-link {% if active_nav == 'shows' %}active{% endif %}" href="{{ url_for('admin_bp.shows') }}">
+        <i data-lucide="calendar-clock" class="icon-sm"></i> Showtimes
+      </a>
+
+      <div class="sidebar-section-label">Sales & Users</div>
+      <a class="sidebar-link {% if active_nav == 'bookings' %}active{% endif %}" href="{{ url_for('admin_bp.bookings') }}">
+        <i data-lucide="ticket" class="icon-sm"></i> Bookings
+      </a>
+      <a class="sidebar-link {% if active_nav == 'customers' %}active{% endif %}" href="{{ url_for('admin_bp.customers') }}">
+        <i data-lucide="users" class="icon-sm"></i> Customers
+      </a>
+
+      <div class="sidebar-section-label">System</div>
+      <a class="sidebar-link {% if active_nav == 'settings' %}active{% endif %}" href="{{ url_for('admin_bp.settings') }}">
+        <i data-lucide="settings" class="icon-sm"></i> Settings
+      </a>
+    </nav>
+
+    <div class="sidebar-footer">
+      <a class="sidebar-link" href="{{ url_for('index') }}">
+        <i data-lucide="external-link" class="icon-sm"></i> Customer Storefront
+      </a>
+      <a class="sidebar-link" href="{{ url_for('logout') }}">
+        <i data-lucide="log-out" class="icon-sm"></i> Sign Out
+      </a>
+    </div>
+  </aside>
+
+  <div class="admin-main">
+    <header class="admin-topbar">
+      <div class="nav-left">
+        <button type="button" class="sidebar-toggle" id="sidebar-toggle" aria-label="Toggle sidebar">
+          <i data-lucide="menu" class="icon-md"></i>
+        </button>
+        <div class="topbar-heading">
+          <nav class="admin-breadcrumb" aria-label="Breadcrumb">
+            <a href="{{ url_for('admin_bp.overview') }}">Admin</a>
+            <span>/</span>
+            <span>{% block breadcrumb %}Overview{% endblock %}</span>
+          </nav>
+          <h1 class="topbar-title">{% block page_title %}Operations Overview{% endblock %}</h1>
+        </div>
+      </div>
+
+      <div class="admin-topbar-actions">
+        <a class="btn btn-secondary btn-sm hide-sm" href="{{ url_for('admin_bp.shows') }}">
+          <i data-lucide="plus" class="icon-sm"></i> Schedule Show
+        </a>
+        <a class="btn btn-primary btn-sm hide-sm" href="{{ url_for('admin_bp.movies') }}">
+          <i data-lucide="film" class="icon-sm"></i> Manage Movies
+        </a>
+        <span class="user-chip hide-sm">
+          <span class="user-avatar">{{ current_user[0]|upper }}</span>
+          <span>{{ current_user }}</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="admin-content">
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="flashes">
+            {% for category, message in messages %}
+              <div class="flash {{ category }}">
+                <span>{{ message }}</span>
+                <button class="flash-close" type="button" onclick="this.parentElement.remove()">×</button>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block admin_content %}{% endblock %}
+    </main>
+  </div>
+  <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+
+  <script src="{{ url_for('static', filename='vendor/lucide.min.js') }}" defer></script>
+  {% block admin_scripts %}{% endblock %}
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>

@@ -1,0 +1,221 @@
+{% extends "admin/base_admin.html" %}
+{% block title %}Theatres & Screens — CineBook Admin{% endblock %}
+{% block breadcrumb %}Theatres & Screens{% endblock %}
+{% block page_title %}Theatres, Screens & Seat Pricing{% endblock %}
+
+{% block admin_content %}
+<div class="admin-split">
+  <div class="stack-md">
+    <form class="panel" method="POST" action="{{ url_for('admin_bp.add_theatre') }}" data-lock-submit>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">New Multiplex</div>
+          <h3>Add Theatre</h3>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="at-name">Theatre Name *</label>
+        <input class="form-control" id="at-name" name="name" required placeholder="e.g. Cinepolis Mall">
+      </div>
+      <div class="form-group">
+        <label for="at-loc">Location *</label>
+        <input class="form-control" id="at-loc" name="location" required placeholder="e.g. Kusugal Road, Hubballi">
+      </div>
+      <div class="form-group">
+        <label for="at-amen">Amenities</label>
+        <input class="form-control" id="at-amen" name="amenities" value="Dolby Atmos · M-Ticket · F&B">
+      </div>
+
+      <div class="form-section-title">Initial Auditorium</div>
+      <div class="two-col">
+        <div class="form-group">
+          <label for="at-screen">Initial Screen</label>
+          <input class="form-control" id="at-screen" name="screen_name" value="Screen 1">
+        </div>
+        <div class="form-group">
+          <label for="at-type">Type</label>
+          <select class="form-control" id="at-type" name="screen_type">
+            <option>Standard 2D</option><option>Standard 3D</option><option>IMAX</option><option>Dolby Atmos</option><option>4DX</option>
+          </select>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="form-group">
+          <label for="at-rows">Rows (3–12)</label>
+          <input class="form-control" id="at-rows" name="num_rows" type="number" min="3" max="12" value="7">
+        </div>
+        <div class="form-group">
+          <label for="at-cols">Seats / Row (4–14)</label>
+          <input class="form-control" id="at-cols" name="seats_per_row" type="number" min="4" max="14" value="8">
+        </div>
+      </div>
+      <button class="btn btn-primary btn-full" type="submit">Create Theatre & Seat Map</button>
+    </form>
+
+    <form class="panel" method="POST" action="{{ url_for('admin_bp.add_screen') }}" data-lock-submit>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="panel-head">
+        <div>
+          <div class="eyebrow">Add Auditorium</div>
+          <h3>Add Screen to Theatre</h3>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="as-theatre">Theatre *</label>
+        <select class="form-control" id="as-theatre" name="theatre_id" required>
+          {% for th in theatres %}<option value="{{ th.theatre_id }}">{{ th.name }} ({{ th.location }})</option>{% endfor %}
+        </select>
+      </div>
+      <div class="two-col">
+        <div class="form-group">
+          <label for="as-name">Screen Name *</label>
+          <input class="form-control" id="as-name" name="screen_name" required placeholder="e.g. Audi 3">
+        </div>
+        <div class="form-group">
+          <label for="as-type">Type</label>
+          <select class="form-control" id="as-type" name="screen_type">
+            <option>Standard 2D</option><option>Standard 3D</option><option>IMAX</option><option>Dolby Atmos</option><option>4DX</option>
+          </select>
+        </div>
+      </div>
+      <div class="two-col">
+        <div class="form-group">
+          <label for="as-rows">Rows (3–12)</label>
+          <input class="form-control" id="as-rows" name="num_rows" type="number" min="3" max="12" value="7">
+        </div>
+        <div class="form-group">
+          <label for="as-cols">Seats / Row (4–14)</label>
+          <input class="form-control" id="as-cols" name="seats_per_row" type="number" min="4" max="14" value="8">
+        </div>
+      </div>
+      <button class="btn btn-secondary btn-full" type="submit">Add Screen</button>
+    </form>
+  </div>
+
+  <div class="stack-md">
+    <div class="table-card">
+      <div class="table-head">
+        <div>
+          <h3>Theatres ({{ theatres|length }})</h3>
+          <span class="panel-sub">Edit multiplex name, location, and amenities</span>
+        </div>
+      </div>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Theatre</th><th>Location</th><th>Amenities</th><th>Screens / Capacity</th><th>Action</th></tr></thead>
+          <tbody>
+            {% for th in theatres %}
+            <tr>
+              <td><strong>{{ th.name }}</strong></td>
+              <td class="muted">{{ th.location }}</td>
+              <td class="muted text-sm">{{ th.amenities }}</td>
+              <td class="num-val">{{ th.screen_count }} screens · {{ th.total_capacity }} seats</td>
+              <td><button type="button" class="btn btn-secondary btn-sm" onclick='openEditTheatre({{ th|tojson }})'>Edit</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="5" class="table-empty">No theatres configured yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="table-card">
+      <div class="table-head">
+        <div>
+          <h3>Screens & Category Pricing ({{ screens|length }})</h3>
+          <span class="panel-sub">Configure Regular, Premium, and Recliner tier rates per screen</span>
+        </div>
+      </div>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Theatre · Screen</th><th>Format</th><th>Capacity</th><th>Tier Rates (Reg / Prem / Rec)</th><th>Upcoming</th><th>Action</th></tr></thead>
+          <tbody>
+            {% for sc in screens %}
+            <tr>
+              <td>
+                <strong>{{ sc.theatre_name }}</strong>
+                <div class="muted text-xs">{{ sc.screen_name }}</div>
+              </td>
+              <td><span class="badge">{{ sc.screen_type }}</span></td>
+              <td class="num-val">{{ sc.seat_capacity }} seats</td>
+              <td class="mono text-sm">₹{{ '%.0f'|format(sc.reg_price) }} / ₹{{ '%.0f'|format(sc.prem_price) }} / ₹{{ '%.0f'|format(sc.rec_price) }}</td>
+              <td class="num-val">{{ sc.upcoming_shows }}</td>
+              <td><button type="button" class="btn btn-secondary btn-sm" onclick='openEditScreen({{ sc|tojson }})'>Configure</button></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="table-empty">No screens configured yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Edit Theatre Modal -->
+<div class="modal-backdrop" id="edit-theatre-modal">
+  <div class="modal-box">
+    <div class="eyebrow">Edit Theatre</div>
+    <h3 class="modal-title">Update Theatre Details</h3>
+    <form method="POST" id="edit-theatre-form" data-lock-submit>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group"><label for="et-name">Name *</label><input class="form-control" name="name" id="et-name" required></div>
+      <div class="form-group"><label for="et-loc">Location *</label><input class="form-control" name="location" id="et-loc" required></div>
+      <div class="form-group"><label for="et-amen">Amenities</label><input class="form-control" name="amenities" id="et-amen"></div>
+      <div class="two-col">
+        <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Theatre</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Edit Screen & Category Pricing Modal -->
+<div class="modal-backdrop" id="edit-screen-modal">
+  <div class="modal-box">
+    <div class="eyebrow">Screen & Seat Categories</div>
+    <h3 class="modal-title">Configure Screen & Tier Pricing</h3>
+    <form method="POST" id="edit-screen-form" data-lock-submit>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="two-col">
+        <div class="form-group"><label for="es-name">Screen Name *</label><input class="form-control" name="screen_name" id="es-name" required></div>
+        <div class="form-group"><label for="es-type">Screen Type</label><input class="form-control" name="screen_type" id="es-type" required></div>
+      </div>
+      <div class="three-col">
+        <div class="form-group"><label for="es-reg">Regular (₹)</label><input class="form-control" name="reg_price" id="es-reg" type="number" min="50" step="10" required></div>
+        <div class="form-group"><label for="es-prem">Premium (₹)</label><input class="form-control" name="prem_price" id="es-prem" type="number" min="50" step="10" required></div>
+        <div class="form-group"><label for="es-rec">Recliner (₹)</label><input class="form-control" name="rec_price" id="es-rec" type="number" min="50" step="10" required></div>
+      </div>
+      <div class="two-col">
+        <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">Update Pricing</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block admin_scripts %}
+<script>
+function openEditTheatre(th) {
+  document.getElementById("edit-theatre-form").action = `/admin/theatres/${th.theatre_id}/edit`;
+  document.getElementById("et-name").value = th.name || "";
+  document.getElementById("et-loc").value = th.location || "";
+  document.getElementById("et-amen").value = th.amenities || "";
+  document.getElementById("edit-theatre-modal").classList.add("open");
+}
+function openEditScreen(sc) {
+  document.getElementById("edit-screen-form").action = `/admin/screens/${sc.screen_id}/edit`;
+  document.getElementById("es-name").value = sc.screen_name || "";
+  document.getElementById("es-type").value = sc.screen_type || "";
+  document.getElementById("es-reg").value = Number(sc.reg_price || 180);
+  document.getElementById("es-prem").value = Number(sc.prem_price || 240);
+  document.getElementById("es-rec").value = Number(sc.rec_price || 340);
+  document.getElementById("edit-screen-modal").classList.add("open");
+}
+</script>
+{% endblock %}

@@ -1,0 +1,22 @@
+{% extends "emails/base_email.html" %}
+{% block email_title %}Welcome to {{ app_settings.site_name }}{% endblock %}
+{% block email_kicker %}Account Created{% endblock %}
+
+{% block email_body %}
+<h1 style="margin:0 0 12px;font-size:22px;line-height:1.25;color:#0f1d30;">Welcome to {{ app_settings.site_name }}, {{ customer_name }}</h1>
+<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#334155;">
+  Your customer account is active. You can browse movies showing in {{ app_settings.default_city }}, choose seats directly from the auditorium map, and access your digital M-Tickets anytime.
+</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" style="margin:22px 0;">
+  <tr>
+    <td style="background-color:#e84a5f;border-radius:6px;">
+      <a href="{{ login_url }}" style="display:inline-block;padding:11px 22px;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;">Sign In to CineBook</a>
+    </td>
+  </tr>
+</table>
+
+<p style="margin:0;font-size:12px;line-height:1.5;color:#5b6b7f;">
+  If the button does not work, open: <span style="font-family:monospace;color:#0f1d30;">{{ login_url }}</span>
+</p>
+{% endblock %}

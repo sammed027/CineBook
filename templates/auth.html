@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Create Account' if mode == 'register' else 'Sign In' }} — {{ app_settings.site_name }}{% endblock %}
+
+{% block content %}
+<div class="auth-shell">
+  <div class="auth-aside">
+    <div>
+      <div class="hero-kicker">{{ app_settings.site_name }}</div>
+      <h1>Cinema nights, booked simply.</h1>
+      <p class="auth-lead">
+        Browse showtimes across {{ app_settings.default_city }} theatres, pick seats directly on the auditorium map, and carry your digital QR pass.
+      </p>
+    </div>
+
+    {% if mode != 'register' and show_demo_hints %}
+    <div class="demo-box">
+      <div class="demo-box-title">Demo Accounts (Academic Prototype)</div>
+      <div class="demo-box-row">
+        <div>
+          <strong>Customer Demo</strong>
+          <div class="demo-creds mono">demo@cinebook.in · User@123</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="fillDemo('demo@cinebook.in', 'User@123')">Autofill</button>
+      </div>
+      <div class="demo-box-row">
+        <div>
+          <strong>Admin Console</strong>
+          <div class="demo-creds mono">admin@cinebook.in · Admin@123</div>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="fillDemo('admin@cinebook.in', 'Admin@123')">Autofill</button>
+      </div>
+    </div>
+    {% else %}
+    <div class="demo-box">
+      <div class="demo-box-title">Password Requirements</div>
+      <p class="demo-policy">
+        At least 8 characters including an uppercase letter, a lowercase letter, and a number.
+      </p>
+    </div>
+    {% endif %}
+  </div>
+
+  <form class="auth-card" method="POST" data-lock-submit>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next_url|default('') }}">
+
+    <div class="auth-card-head">
+      <h2>{{ 'Create your account' if mode == 'register' else 'Sign in' }}</h2>
+      <p class="muted">{{ 'Register to book seats and manage your M-Tickets.' if mode == 'register' else 'Enter your credentials to access bookings and seats.' }}</p>
+    </div>
+
+    {% if mode == 'register' %}
+    <div class="form-group">
+      <label for="auth-name">Full Name</label>
+      <input class="form-control" id="auth-name" name="name" required placeholder="e.g. Aarav Sharma" autocomplete="name">
+    </div>
+    {% endif %}
+
+    <div class="form-group">
+      <label for="auth-email">Email Address</label>
+      <input class="form-control" id="auth-email" name="email" type="email" required placeholder="you@example.com" autocomplete="email">
+    </div>
+
+    <div class="form-group">
+      <label for="auth-password">Password</label>
+      <div class="password-field">
+        <input class="form-control" id="auth-password" name="password" type="password" minlength="8" required placeholder="At least 8 characters" autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}">
+        <button type="button" class="pw-toggle" data-toggle-pw="auth-password" aria-label="Show password">Show</button>
+      </div>
+    </div>
+
+    {% if mode == 'register' %}
+    <div class="form-group">
+      <label for="auth-confirm">Confirm Password</label>
+      <div class="password-field">
+        <input class="form-control" id="auth-confirm" name="confirm_password" type="password" minlength="8" required placeholder="Re-enter password" autocomplete="new-password">
+        <button type="button" class="pw-toggle" data-toggle-pw="auth-confirm" aria-label="Show password">Show</button>
+      </div>
+    </div>
+    {% endif %}
+
+    <button class="btn btn-primary btn-full auth-submit" type="submit">
+      {{ 'Create Account' if mode == 'register' else 'Sign In' }}
+    </button>
+
+    <p class="auth-switch muted">
+      {% if mode == 'register' %}
+        Already registered? <a href="{{ url_for('login') }}">Sign in</a>
+      {% else %}
+        New to {{ app_settings.site_name }}? <a href="{{ url_for('register') }}">Create an account</a>
+      {% endif %}
+    </p>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,72 @@
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-movie_booking}
+      MYSQL_USER: ${DB_USER:-cinebook}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - cinebook_mysql_data:/var/lib/mysql
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - cinebook_net
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${HOST_PORT:-5050}:5050"
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      FLASK_DEBUG: ${FLASK_DEBUG:-0}
+      PORT: 5050
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-0}
+      SHOW_DEMO_HINTS: ${SHOW_DEMO_HINTS:-1}
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-movie_booking}
+      DB_USER: ${DB_USER:-cinebook}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-12}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-1}
+      APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:5050}
+      MAIL_SERVER: ${MAIL_SERVER:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USE_TLS: ${MAIL_USE_TLS:-1}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_DEFAULT_SENDER: ${MAIL_DEFAULT_SENDER:-CineBook <noreply@cinebook.in>}
+    volumes:
+      - cinebook_uploads:/app/static/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:5050/health', timeout=4).status == 200\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - cinebook_net
+
+volumes:
+  cinebook_mysql_data:
+  cinebook_uploads:
+
+networks:
+  cinebook_net:
+    driver: bridge

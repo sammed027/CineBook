@@ -1,0 +1,19 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python bytecode & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+
+# Backups & runtime uploads
+_backups/
+static/uploads/
+
+# OS / IDE metadata
+.DS_Store
+Thumbs.db

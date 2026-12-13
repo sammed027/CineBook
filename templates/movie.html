@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}{{ movie.title }} — {{ app_settings.site_name }}{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{{ url_for('index') }}">
+  <i data-lucide="arrow-left" class="icon-sm"></i> Back to movies
+</a>
+
+<section class="movie-detail-hero">
+  <div class="detail-poster">
+    {% if movie.poster_url %}
+      <img src="{{ movie.poster_url }}" alt="{{ movie.title }} poster" onerror="this.style.display='none'">
+    {% else %}
+      <div class="poster-fallback">{{ movie.title }}</div>
+    {% endif %}
+  </div>
+
+  <div class="movie-detail-info">
+    <div class="movie-status-kicker">
+      {% if movie.status == 'Coming Soon' %}Coming Soon{% else %}Now Showing{% endif %}
+      {% if movie.release_date %} · {{ movie.release_date.strftime('%d %b %Y') }}{% elif movie.release_year %} · {{ movie.release_year }}{% endif %}
+    </div>
+
+    <h1>{{ movie.title }}</h1>
+
+    <p class="hero-meta">
+      {% if movie.rating %}<span><strong class="rating-star">★</strong> {{ '%.1f'|format(movie.rating) }} / 10</span><span aria-hidden="true">·</span>{% endif %}
+      {% if movie.genre %}<span>{{ movie.genre }}</span><span aria-hidden="true">·</span>{% endif %}
+      <span>{{ movie.duration_minutes }} min</span>
+      {% if movie.language %}<span aria-hidden="true">·</span><span>{{ movie.language }}</span>{% endif %}
+      {% if movie.certificate %}<span aria-hidden="true">·</span><span>{{ movie.certificate }}</span>{% endif %}
+      {% if all_formats %}<span aria-hidden="true">·</span><span>{{ all_formats|join(', ') }}</span>{% endif %}
+    </p>
+
+    {% if movie.description %}
+      <p class="movie-synopsis">{{ movie.description }}</p>
+    {% endif %}
+
+    {% if movie.director or movie.cast_summary %}
+    <dl class="movie-credits">
+      {% if movie.director %}
+      <div class="credit-item">
+        <dt>Director</dt>
+        <dd>{{ movie.director }}</dd>
+      </div>
+      {% endif %}
+      {% if movie.cast_summary %}
+      <div class="credit-item">
+        <dt>Cast</dt>
+        <dd>{{ movie.cast_summary }}</dd>
+      </div>
+      {% endif %}
+    </dl>
+    {% endif %}
+
+    <div class="movie-hero-actions">
+      {% if shows %}
+        <a class="btn btn-primary" href="#showtimes">Book Tickets</a>
+        <a class="btn btn-secondary" href="{{ url_for('seat_selection', show_id=shows[0].show_id) }}">
+          Next Show · {{ shows[0].start_time.strftime('%I:%M %p') }}
+        </a>
+        <span class="hero-price-note mono">
+          From ₹{{ '%.0f'|format(shows|map(attribute='base_price')|min) }} · {{ shows|length }} show{{ '' if shows|length == 1 else 's' }}
+        </span>
+      {% else %}
+        <div class="unavailable-note">
+          {% if movie.status == 'Coming Soon' %}
+            Bookings open closer to release{% if movie.release_date %} ({{ movie.release_date.strftime('%d %b %Y') }}){% endif %}.
+          {% else %}
+            No upcoming showtimes scheduled right now.
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+<section class="showtimes-section" id="showtimes">
+  <div class="section-head">
+    <div>
+      <h2>Select Showtime</h2>
+      <p class="muted section-sub">Choose a date, theatre, and show format</p>
+    </div>
+    <span class="section-count mono">{{ shows|length }} upcoming show{{ '' if shows|length == 1 else 's' }}</span>
+  </div>
+
+  {% if shows_by_date %}
+  <div class="showtime-toolbar">
+    <div class="date-tabs" role="tablist" aria-label="Show dates">
+      {% for d in shows_by_date %}
+      <button type="button" class="date-pill {% if loop.first %}active{% endif %}" data-date="{{ d.key }}">
+        <span>{{ d.day_label }}</span>
+        <strong>{{ d.date_num }}</strong>
+        <span>{{ d.month_label }}</span>
+      </button>
+      {% endfor %}
+    </div>
+
+    <div class="showtime-subfilters">
+      <select class="select-dark" id="theatre-filter" aria-label="Filter by theatre">
+        <option value="ALL">All Theatres</option>
+        {% set seen_theatres = [] %}
+        {% for s in shows %}
+          {% if s.theatre_id not in seen_theatres %}
+            {% set _ = seen_theatres.append(s.theatre_id) %}
+            <option value="{{ s.theatre_id }}">{{ s.theatre_name }}</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+
+      {% if all_formats %}
+      <div class="filter-pills" role="group" aria-label="Filter by format">
+        <button type="button" class="chip active" data-format-filter="ALL">All Formats</button>
+        {% for fmt in all_formats %}
+          <button type="button" class="chip" data-format-filter="{{ fmt }}">{{ fmt }}</button>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="avail-legend">
+    <span><i class="avail-dot ok"></i> Available</span>
+    <span><i class="avail-dot filling"></i> Filling Fast</span>
+    <span><i class="avail-dot fast"></i> Almost Full</span>
+  </div>
+
+  {% for d in shows_by_date %}
+  <div class="date-group" data-date="{{ d.key }}">
+    <div class="theatre-list">
+      {% for th in d.theatres.values() %}
+      <div class="theatre-card" data-theatre-id="{{ th.theatre_id }}">
+        <div class="theatre-info">
+          <h3><i data-lucide="map-pin" class="icon-sm theatre-pin"></i> {{ th.name }}</h3>
+          <div class="theatre-loc">{{ th.location }}</div>
+          <div class="theatre-amenities">{{ th.amenities }}</div>
+        </div>
+        <div class="slot-grid">
+          {% for sh in th.shows %}
+          <a class="slot-btn {{ sh.fill_state }}" data-format="{{ sh.format }}"
+             href="{{ url_for('seat_selection', show_id=sh.show_id) }}">
+            <span class="slot-time mono">{{ sh.start_time.strftime('%I:%M %p') }}</span>
+            <span class="slot-meta">{{ sh.format }} · {{ sh.screen_name }}</span>
+            <span class="slot-meta mono">₹{{ '%.0f'|format(sh.base_price) }}+ · {{ sh.available_seats }} left</span>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+
+  <div class="empty empty-hidden" id="no-matching-shows">
+    No showtimes match the selected date, theatre, and format filter.
+  </div>
+
+  {% else %}
+  <div class="empty">
+    {% if movie.status == 'Coming Soon' %}
+      Advance bookings for <strong>{{ movie.title }}</strong> will open closer to release{% if movie.release_date %} ({{ movie.release_date.strftime('%d %b %Y') }}){% endif %}.
+    {% else %}
+      No upcoming shows are scheduled for this movie right now.
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
