@@ -1,0 +1,67 @@
+
+{% extends "base.html" %}
+
+{% block title %}My bookings — CineBook{% endblock %}
+
+{% block content %}
+
+<div class="section-head">
+    <div>
+        <div class="eyebrow">YOUR CINEMA JOURNEY</div>
+        <h2>My bookings</h2>
+        <p class="muted">Your confirmed and previous bookings in one place.</p>
+    </div>
+    <a class="primary small" href="{{ url_for('index') }}">Book a movie</a>
+</div>
+
+<div class="booking-list">
+
+    {% for b in bookings %}
+
+    <div class="history-card">
+
+        <div class="history-icon">🎟</div>
+
+        <div class="history-main">
+            <h3>{{ b.title }}</h3>
+            <p>{{ b.theatre_name }} · {{ b.screen_name }}</p>
+            <p>{{ b.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}</p>
+            <small>
+                Seats: {{ b.seat_names or '—' }} · Booking #{{ b.booking_id }}
+            </small>
+        </div>
+
+        <div class="history-action">
+            <strong>₹{{ '%.2f'|format(b.total_amount) }}</strong>
+
+            <span class="status {{ b.status|lower }}">
+                {{ b.status }}
+            </span>
+
+            {% if b.status == 'Confirmed' %}
+            <form method="POST"
+                  action="{{ url_for('cancel', booking_id=b.booking_id) }}"
+                  onsubmit="return confirm('Are you sure you want to cancel this booking?')">
+
+                <button type="submit" class="cancel-btn">
+                    Cancel booking
+                </button>
+
+            </form>
+            {% endif %}
+
+        </div>
+
+    </div>
+
+    {% else %}
+
+    <div class="empty">
+        You haven't booked any tickets yet.
+    </div>
+
+    {% endfor %}
+
+</div>
+
+{% endblock %}
