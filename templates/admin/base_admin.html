@@ -48,6 +48,9 @@
       <a class="sidebar-link {% if active_nav == 'bookings' %}active{% endif %}" href="{{ url_for('admin_bp.bookings') }}">
         <i data-lucide="ticket" class="icon-sm"></i> Bookings
       </a>
+      <a class="sidebar-link {% if active_nav == 'food' %}active{% endif %}" href="{{ url_for('admin_bp.food_management') }}">
+        <i data-lucide="utensils" class="icon-sm"></i> Food &amp; Snacks
+      </a>
       <a class="sidebar-link {% if active_nav == 'customers' %}active{% endif %}" href="{{ url_for('admin_bp.customers') }}">
         <i data-lucide="users" class="icon-sm"></i> Customers
       </a>

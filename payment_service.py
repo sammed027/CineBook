@@ -12,6 +12,7 @@ Security & correctness rules:
 """
 import hashlib
 import hmac
+import json
 import logging
 import os
 import uuid
@@ -21,6 +22,12 @@ import razorpay
 from mysql.connector import Error, IntegrityError
 
 from db import compute_seat_price, get_db, get_settings, ticket_hmac_signature
+from food_service import (
+    FoodOrderError,
+    create_food_order_for_booking,
+    parse_food_selection,
+    price_food_selection,
+)
 
 logger = logging.getLogger("cinebook.payments")
 
@@ -72,8 +79,8 @@ def _get_razorpay_client(cfg=None):
     return razorpay.Client(auth=(cfg["key_id"], cfg["key_secret"]))
 
 
-def compute_authoritative_order_totals(cur, show_id, seat_ids):
-    """Validate show & seats under DB connection and compute authoritative INR paise."""
+def compute_authoritative_order_totals(cur, show_id, seat_ids, food_items=None, skip_food=False):
+    """Validate show, seats, and optional snacks inside DB transaction and compute authoritative INR paise."""
     if not show_id or not seat_ids:
         raise PaymentError("Select at least one seat to continue.", 400)
 
@@ -81,10 +88,16 @@ def compute_authoritative_order_totals(cur, show_id, seat_ids):
     if len(clean_ids) > 10:
         raise PaymentError("You can book at most 10 seats in a single reservation.", 400)
 
+    try:
+        parsed_food = parse_food_selection(food_items, skip_food=skip_food)
+    except FoodOrderError as exc:
+        raise PaymentError(str(exc), exc.status_code)
+
     cur.execute(
         """
-        SELECT sh.show_id, sh.screen_id, sh.base_price, sh.start_time, m.title
+        SELECT sh.show_id, sh.screen_id, sc.theatre_id, sh.base_price, sh.start_time, m.title
         FROM shows sh
+        JOIN screens sc ON sc.screen_id = sh.screen_id
         JOIN movies m ON m.movie_id = sh.movie_id
         WHERE sh.show_id = %s
           AND sh.status = 'Scheduled'
@@ -134,13 +147,21 @@ def compute_authoritative_order_totals(cur, show_id, seat_ids):
 
     cfg = get_settings()
     fee_pct = Decimal(str(cfg.get("convenience_fee_pct", "0") or "0"))
+    food_tax_pct = Decimal(str(cfg.get("food_tax_pct", "5") or "5"))
     seat_prices = [
         (seat["seat_id"], compute_seat_price(show["base_price"], seat["price"], min_screen_price))
         for seat in selected
     ]
-    subtotal = sum(p for _, p in seat_prices)
-    fee = (subtotal * fee_pct / Decimal("100")).quantize(Decimal("0.01"))
-    total = (subtotal + fee).quantize(Decimal("0.01"))
+    ticket_subtotal = sum(p for _, p in seat_prices)
+    ticket_fee = (ticket_subtotal * fee_pct / Decimal("100")).quantize(Decimal("0.01"))
+    ticket_total = (ticket_subtotal + ticket_fee).quantize(Decimal("0.01"))
+
+    try:
+        priced_food = price_food_selection(cur, parsed_food, tax_pct=food_tax_pct)
+    except FoodOrderError as exc:
+        raise PaymentError(str(exc), exc.status_code)
+
+    total = (ticket_total + priced_food["food_total_with_tax"]).quantize(Decimal("0.01"))
     amount_paise = int((total * Decimal("100")).to_integral_value())
 
     if amount_paise < 100:
@@ -150,6 +171,11 @@ def compute_authoritative_order_totals(cur, show_id, seat_ids):
         "show": show,
         "seat_ids": clean_ids,
         "seat_prices": seat_prices,
+        "ticket_subtotal": ticket_subtotal,
+        "ticket_fee": ticket_fee,
+        "ticket_total": ticket_total,
+        "priced_food": priced_food,
+        "parsed_food": parsed_food,
         "total": total,
         "amount_paise": amount_paise,
     }
@@ -165,8 +191,8 @@ def verify_razorpay_signature(order_id, payment_id, signature, key_secret=None):
     return hmac.compare_digest(expected, str(signature).strip())
 
 
-def create_razorpay_order_for_show(user_id, show_id, seat_ids, client_override=None):
-    """Validate seat availability and create a Razorpay order (without holding DB locks during HTTP)."""
+def create_razorpay_order_for_show(user_id, show_id, seat_ids, client_override=None, food_items=None, skip_food=False):
+    """Validate seat & optional snack availability and create a Razorpay order without holding DB locks."""
     cfg = get_payment_config()
     if client_override is None and not cfg["razorpay_enabled"]:
         raise PaymentError("Razorpay Test/Live gateway is not activated on this server.", 503)
@@ -175,13 +201,14 @@ def create_razorpay_order_for_show(user_id, show_id, seat_ids, client_override=N
     try:
         conn.start_transaction()
         cur = conn.cursor(dictionary=True)
-        totals = compute_authoritative_order_totals(cur, show_id, seat_ids)
+        totals = compute_authoritative_order_totals(cur, show_id, seat_ids, food_items=food_items, skip_food=skip_food)
         conn.rollback()  # Release read/validation locks cleanly before external HTTP call
     finally:
         conn.close()
 
     receipt = f"CBORD_{uuid.uuid4().hex[:12].upper()}"
     client = client_override or _get_razorpay_client(cfg)
+    food_payload_str = json.dumps(totals["parsed_food"]) if totals["parsed_food"] else None
     try:
         order = client.order.create(
             {
@@ -219,10 +246,10 @@ def create_razorpay_order_for_show(user_id, show_id, seat_ids, client_override=N
         cur2.execute(
             """
             INSERT INTO payments
-                (user_id, show_id, mode, razorpay_order_id, amount_paise, currency, status)
-            VALUES (%s, %s, %s, %s, %s, %s, 'Created')
+                (user_id, show_id, mode, razorpay_order_id, amount_paise, currency, status, food_payload_json)
+            VALUES (%s, %s, %s, %s, %s, %s, 'Created', %s)
             """,
-            (user_id, show_id, cfg["mode"], order_id, totals["amount_paise"], order.get("currency", "INR")),
+            (user_id, show_id, cfg["mode"], order_id, totals["amount_paise"], order.get("currency", "INR"), food_payload_str),
         )
         conn2.commit()
     except Error:
@@ -299,17 +326,34 @@ def verify_and_finalize_razorpay_payment(
                 "already_confirmed": True,
             }
 
-        totals = compute_authoritative_order_totals(cur, show_id, seat_ids)
+        totals = compute_authoritative_order_totals(
+            cur,
+            show_id,
+            seat_ids,
+            food_items=pay_row.get("food_payload_json"),
+            skip_food=not bool(pay_row.get("food_payload_json")),
+        )
         if totals["amount_paise"] != int(pay_row["amount_paise"]):
-            raise PaymentError("Verified order amount does not match selected seats.", 400)
+            raise PaymentError("Verified order amount does not match selected seats and snacks.", 400)
 
         booking_reference = "CB" + uuid.uuid4().hex[:10].upper()
         cur.execute(
             """
-            INSERT INTO bookings (booking_reference, user_id, show_id, total_amount, status)
-            VALUES (%s, %s, %s, %s, 'Confirmed')
+            INSERT INTO bookings (
+                booking_reference, user_id, show_id,
+                total_amount, ticket_amount, food_amount, tax_amount, status
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'Confirmed')
             """,
-            (booking_reference, user_id, show_id, totals["total"]),
+            (
+                booking_reference,
+                user_id,
+                show_id,
+                totals["total"],
+                totals["ticket_total"],
+                totals["priced_food"]["food_subtotal"],
+                totals["priced_food"]["food_tax"],
+            ),
         )
         booking_id = cur.lastrowid
 
@@ -320,6 +364,14 @@ def verify_and_finalize_razorpay_payment(
         cur.executemany(
             "INSERT INTO seat_allocations (show_id, seat_id, booking_id) VALUES (%s,%s,%s)",
             [(show_id, sid, booking_id) for sid, _ in totals["seat_prices"]],
+        )
+        create_food_order_for_booking(
+            cur,
+            booking_id,
+            user_id,
+            totals["show"]["theatre_id"],
+            show_id,
+            totals["priced_food"],
         )
 
         cur.execute(

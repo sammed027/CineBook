@@ -1,0 +1,264 @@
+{% extends "base.html" %}
+{% block title %}Food &amp; Beverages — {{ show.title }} · {{ app_settings.site_name }}{% endblock %}
+
+{% block content %}
+<a class="back-link" href="{{ url_for('seat_selection', show_id=show.show_id) }}">
+  <i data-lucide="arrow-left" class="icon-sm"></i> Change selected seats
+</a>
+
+<header class="food-hero">
+  <div class="food-hero-copy">
+    <span class="eyebrow">Theatre Counter F&amp;B · Optional</span>
+    <h1>Make Your Movie Experience Better!</h1>
+    <p class="muted food-sub">Great movies deserve great snacks. Grab your favourites before the show!</p>
+    <div class="food-pickup-banner">
+      <i data-lucide="store" class="icon-sm"></i>
+      <span>Your snacks will be available for collection at the theatre counter.</span>
+    </div>
+  </div>
+
+  <div class="food-show-badge">
+    <span class="food-show-title">{{ show.title }}</span>
+    <span>{{ show.theatre_name }} · {{ show.screen_name }}</span>
+    <span class="mono">{{ show.start_time.strftime('%a, %d %b · %I:%M %p') }} · {{ selected_seats|length }} Seat{{ '' if selected_seats|length == 1 else 's' }}</span>
+  </div>
+</header>
+
+<div class="food-layout"
+     id="food-experience"
+     data-ticket-total="{{ ticket_total }}"
+     data-food-tax-pct="{{ food_tax_pct }}">
+
+  <!-- Left: Category Filter + Product Cards -->
+  <section class="food-catalog" aria-label="Cinema snack menu">
+    <div class="food-cat-bar" role="tablist" aria-label="Food categories">
+      <button type="button" class="chip active" data-food-cat="ALL">All Categories</button>
+      {% for grp in food_groups %}
+        <button type="button" class="chip" data-food-cat="{{ grp.category }}">{{ grp.category }}</button>
+      {% endfor %}
+    </div>
+
+    {% if food_groups %}
+      {% for grp in food_groups %}
+      <div class="food-category-section" data-cat-section="{{ grp.category }}">
+        <div class="food-section-head">
+          <h2>{{ grp.category }}</h2>
+          <span class="food-cat-count">{{ grp['items']|length }} items</span>
+        </div>
+
+        <div class="food-grid">
+          {% for item in grp['items'] %}
+          <article class="food-card"
+                   data-food-id="{{ item.food_item_id }}"
+                   data-food-name="{{ item.name }}"
+                   data-has-sizes="{{ '1' if item.has_sizes else '0' }}"
+                   data-size="{{ item.default_size }}"
+                   data-size-prices='{{ item.size_prices|tojson }}'>
+            <div class="food-card-media">
+              <img src="{{ item.image_url }}" alt="{{ item.name }}" loading="lazy"
+                   onerror="this.src='{{ url_for('static', filename='food/classic-popcorn.jpg') }}'">
+              <span class="veg-dot {{ 'veg' if item.is_veg else 'nonveg' }}" title="{{ 'Vegetarian' if item.is_veg else 'Non-Vegetarian' }}"></span>
+            </div>
+
+            <div class="food-card-body">
+              <div class="food-card-top">
+                <span class="food-card-cat">{{ item.category }}</span>
+                <strong class="food-card-price mono" data-card-price>₹{{ '%.2f'|format(item.starting_price) }}</strong>
+              </div>
+              <h3 class="food-card-title">{{ item.name }}</h3>
+              <p class="food-card-desc">{{ item.description }}</p>
+
+              {% if item.has_sizes %}
+              <div class="food-size-row" role="group" aria-label="Choose size for {{ item.name }}">
+                {% for sz, pr in item.size_prices.items() %}
+                <button type="button"
+                        class="size-pill {% if sz == item.default_size %}active{% endif %}"
+                        data-select-size="{{ sz }}"
+                        data-size-price="{{ pr }}">
+                  {{ sz }}
+                </button>
+                {% endfor %}
+              </div>
+              {% endif %}
+
+              <div class="food-card-controls">
+                <div class="qty-stepper" aria-label="Quantity selector">
+                  <button type="button" class="qty-btn" data-qty-step="-1" aria-label="Decrease quantity">−</button>
+                  <span class="qty-val mono" data-qty-val>1</span>
+                  <button type="button" class="qty-btn" data-qty-step="1" aria-label="Increase quantity">+</button>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm food-add-btn" data-add-food>
+                  Add
+                </button>
+              </div>
+            </div>
+          </article>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">
+        <p>Theatre concessions are currently closed for online pre-order. You can still book your movie tickets right away!</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- Right: Booking & Food Summary -->
+  <aside class="checkout-card food-summary-card" aria-label="Order summary">
+    <div class="checkout-show">
+      {% if show.poster_url %}
+        <img src="{{ show.poster_url }}" alt="{{ show.title }} poster" onerror="this.style.display='none'">
+      {% endif %}
+      <div class="checkout-show-info">
+        <h3>{{ show.title }}</h3>
+        <p class="checkout-show-meta">{{ show.theatre_name }} · {{ show.screen_name }}</p>
+        <p class="checkout-show-meta">{{ show.start_time.strftime('%d %b %Y · %I:%M %p') }} · {{ show.format }}</p>
+      </div>
+    </div>
+
+    <div class="summary-section">
+      <div class="summary-line">
+        <span>Selected Seats ({{ selected_seats|length }})</span>
+        <strong class="summary-strong mono">{{ selected_seats|map(attribute='label')|join(', ') }}</strong>
+      </div>
+      <div class="summary-line">
+        <span>Pickup Location</span>
+        <span class="food-counter-note">{{ show.theatre_name }} Counter</span>
+      </div>
+    </div>
+
+    <div class="summary-section">
+      <div class="summary-line">
+        <span>Added Snacks &amp; Drinks</span>
+        <strong id="food-cart-count" class="summary-strong mono">0 items</strong>
+      </div>
+      <div class="food-cart-list" id="food-cart-list">
+        <p class="seat-empty-note">No snacks added yet. Snacks are completely optional.</p>
+      </div>
+    </div>
+
+    <div class="summary-breakdown">
+      <div class="summary-line">
+        <span>Movie Ticket Price</span>
+        <span class="mono">₹{{ '%.2f'|format(ticket_total) }}</span>
+      </div>
+      <div class="summary-line">
+        <span>Food &amp; Beverage Total</span>
+        <span id="food-subtotal-display" class="mono">₹0.00</span>
+      </div>
+      <div class="summary-line">
+        <span>Applicable Taxes ({{ '%.0f'|format(food_tax_pct) if food_tax_pct == food_tax_pct|int else food_tax_pct }}% F&amp;B)</span>
+        <span id="food-tax-display" class="mono">₹0.00</span>
+      </div>
+    </div>
+
+    <div class="summary-total">
+      <span>Final Payable Amount</span>
+      <span id="grand-total-display" class="total-amount mono">₹{{ '%.2f'|format(ticket_total) }}</span>
+    </div>
+
+    <div class="food-cta-stack">
+      <button type="button" id="food-continue-payment-btn" class="btn btn-primary btn-full">
+        Continue to Payment
+      </button>
+      <button type="button" id="food-skip-snacks-btn" class="btn btn-secondary btn-full">
+        Skip Snacks – Book Tickets Only
+      </button>
+    </div>
+
+    <p class="summary-footnote">
+      Seats &amp; snacks are verified server-side. Collection takes place at {{ show.theatre_name }} counter with your booking reference.
+    </p>
+  </aside>
+</div>
+
+<!-- Mobile Sticky Food Bottom Bar -->
+<div class="mobile-checkout-bar mobile-food-bar">
+  <div class="mobile-checkout-info">
+    <span id="mobile-food-summary" class="mobile-bar-count">{{ selected_seats|length }} seats · 0 snacks</span>
+    <strong id="mobile-grand-total" class="mono">₹{{ '%.2f'|format(ticket_total) }}</strong>
+  </div>
+  <div class="mobile-food-btns">
+    <button type="button" id="mobile-food-skip-btn" class="btn btn-secondary btn-sm">Skip Snacks</button>
+    <button type="button" id="mobile-food-pay-btn" class="btn btn-primary btn-sm">Pay →</button>
+  </div>
+</div>
+
+<!-- Final Checkout & Payment Form Modal -->
+<form method="POST"
+      action="{{ url_for('book') }}"
+      id="food-checkout-form"
+      data-payment-mode="{{ payment_cfg.mode }}"
+      data-razorpay-key="{{ payment_cfg.key_id }}"
+      data-user-name="{{ current_user or '' }}"
+      data-user-email="{{ current_email or '' }}"
+      data-movie-title="{{ show.title }}"
+      data-lock-submit>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="show_id" value="{{ show.show_id }}">
+  {% for sid in seat_ids %}
+    <input type="hidden" name="seat_ids" value="{{ sid }}">
+  {% endfor %}
+  <input type="hidden" name="food_items_json" id="food-items-input" value="[]">
+  <input type="hidden" name="skip_food" id="skip-food-input" value="0">
+
+  <div class="modal-backdrop" id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-modal-title">
+    <div class="modal-box">
+      <div class="modal-kicker">
+        {% if payment_cfg.razorpay_enabled %}
+          Razorpay {{ "Test Mode" if payment_cfg.is_test_mode else "Secure Checkout" }}
+        {% else %}
+          Simulated Demo Checkout
+        {% endif %}
+      </div>
+      <h3 id="checkout-modal-title" class="modal-title">
+        {{ "Review & Pay" if payment_cfg.razorpay_enabled else "Confirm Final Booking" }}
+      </h3>
+      <p class="muted modal-sub">
+        {% if payment_cfg.razorpay_enabled %}
+          Complete checkout via Razorpay{{ " Test Mode (no real money charged)" if payment_cfg.is_test_mode else "" }}. Booking confirms only after server-side signature verification.
+        {% else %}
+          No real payment is processed. Selected seats and snacks are verified on the server and locked atomically.
+        {% endif %}
+      </p>
+
+      <div class="modal-details">
+        <div class="summary-line"><span>Movie</span><strong class="summary-strong">{{ show.title }}</strong></div>
+        <div class="summary-line"><span>Theatre</span><span>{{ show.theatre_name }} · {{ show.screen_name }}</span></div>
+        <div class="summary-line"><span>Showtime</span><span>{{ show.start_time.strftime('%a, %d %b · %I:%M %p') }}</span></div>
+        <div class="summary-line"><span>Seats</span><strong class="summary-strong mono">{{ selected_seats|map(attribute='label')|join(', ') }}</strong></div>
+        <div class="summary-line" id="modal-food-line">
+          <span>Snacks</span>
+          <strong id="modal-food-items" class="summary-strong">None (Tickets Only)</strong>
+        </div>
+        <div class="summary-line"><span>Movie Ticket Price</span><span class="mono">₹{{ '%.2f'|format(ticket_total) }}</span></div>
+        <div class="summary-line"><span>Food &amp; Beverages</span><span id="modal-food-sub" class="mono">₹0.00</span></div>
+        <div class="summary-line"><span>Applicable Taxes</span><span id="modal-food-tax" class="mono">₹0.00</span></div>
+        <div class="summary-total">
+          <span>Final Payable Amount</span>
+          <span id="modal-total" class="total-amount mono">₹{{ '%.2f'|format(ticket_total) }}</span>
+        </div>
+      </div>
+
+      <p class="food-modal-pickup-note" id="modal-pickup-note" style="display:none">
+        <i data-lucide="store" class="icon-sm"></i> Your snacks will be available for collection at the theatre counter.
+      </p>
+
+      <div id="checkout-error" class="checkout-error" role="alert" style="display:none"></div>
+      <div class="two-col">
+        <button type="button" class="btn btn-secondary" data-close-modal>Go Back</button>
+        {% if payment_cfg.razorpay_enabled %}
+          <button type="button" class="btn btn-primary" id="razorpay-pay-btn">Proceed to Pay</button>
+        {% else %}
+          <button type="submit" class="btn btn-primary">Confirm Booking</button>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</form>
+
+{% if payment_cfg.razorpay_enabled %}
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+{% endif %}
+{% endblock %}

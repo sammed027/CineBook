@@ -50,6 +50,26 @@
               <dd class="eticket-seats mono">{{ b.seat_names or '—' }}</dd>
             </div>
           </dl>
+
+          {% if b.food_order %}
+          <div class="eticket-food-box">
+            <div class="eticket-food-head">
+              <span class="eticket-food-title">
+                <i data-lucide="utensils" class="icon-xs"></i> Theatre Counter Snacks
+              </span>
+              <span class="mono eticket-food-ref">{{ b.food_order.food_order_reference }}</span>
+              <span class="food-status-tag food-st-{{ b.food_order.status|lower|replace(' ', '-') }}">{{ b.food_order.status }}</span>
+            </div>
+            <p class="eticket-food-items">
+              {% for fi in b.food_order['items'] %}
+                {{ fi.item_name }}{% if fi.selected_size != 'Regular' %} ({{ fi.selected_size }}){% endif %} × {{ fi.quantity }}{% if not loop.last %} · {% endif %}
+              {% endfor %}
+            </p>
+            <p class="eticket-food-note">
+              Tickets ₹{{ '%.2f'|format(b.ticket_amount or b.total_amount) }} + Snacks ₹{{ '%.2f'|format(b.food_amount) }} + Taxes ₹{{ '%.2f'|format(b.tax_amount) }} · Collect at {{ b.theatre_name }} counter
+            </p>
+          </div>
+          {% endif %}
         </div>
 
         <div class="eticket-stub">
@@ -71,6 +91,8 @@
               data-time="{{ b.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}"
               data-seats="{{ b.seat_names or '—' }}"
               data-amount="₹{{ '%.2f'|format(b.total_amount) }}"
+              data-food="{% if b.food_order %}{{ b.food_order.food_order_reference }} · {% for fi in b.food_order['items'] %}{{ fi.item_name }}{% if fi.selected_size != 'Regular' %} ({{ fi.selected_size }}){% endif %} × {{ fi.quantity }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}"
+              data-food-status="{% if b.food_order %}{{ b.food_order.status }}{% endif %}"
             >
               <i data-lucide="qr-code" class="icon-sm"></i> View M-Ticket
             </button>
@@ -129,12 +151,87 @@
       <div class="summary-line"><span>Booking Ref</span><strong id="tk-ref" class="summary-strong mono">CB000</strong></div>
       <div class="summary-line"><span>Showtime</span><strong id="tk-time" class="summary-strong">—</strong></div>
       <div class="summary-line"><span>Seats</span><strong id="tk-seats" class="total-amount mono">—</strong></div>
+      <div class="summary-line" id="tk-food-wrap" style="display:none">
+        <span>Counter Snacks</span>
+        <strong id="tk-food" class="summary-strong">—</strong>
+      </div>
       <div class="summary-line"><span>Paid</span><strong id="tk-amount" class="summary-strong mono">₹0.00</strong></div>
     </div>
 
     <button type="button" class="btn btn-primary btn-full" data-close-modal>Done</button>
   </div>
 </div>
+
+{% if celebrate_booking %}
+<!-- Premium Cinematic Congratulations Popup (rendered ONLY for confirmed bookings) -->
+<div class="modal-backdrop open congrats-backdrop" id="congrats-modal" role="dialog" aria-modal="true" aria-labelledby="congrats-heading">
+  <div class="congrats-confetti" id="congrats-confetti" aria-hidden="true"></div>
+  <div class="modal-box congrats-box">
+    <div class="congrats-cinema-bar">
+      <span><i data-lucide="film" class="icon-xs"></i> CINEBOOK PREMIERE PASS</span>
+      <span class="mono">{{ celebrate_booking.booking_reference }}</span>
+    </div>
+
+    <div class="congrats-check-wrap" aria-hidden="true">
+      <svg class="congrats-check-svg" viewBox="0 0 64 64" width="68" height="68">
+        <circle class="congrats-ring" cx="32" cy="32" r="28" fill="none" stroke-width="3" />
+        <path class="congrats-tick" d="M20 33 L28 41 L45 24" fill="none" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </div>
+
+    <h2 id="congrats-heading" class="congrats-title">CONGRATULATIONS!</h2>
+    <p class="congrats-subtitle">Your seats are officially booked!</p>
+
+    <div class="congrats-details">
+      <div class="summary-line"><span>Movie</span><strong class="congrats-val">{{ celebrate_booking.title }}</strong></div>
+      <div class="summary-line"><span>Theatre</span><span class="congrats-val">{{ celebrate_booking.theatre_name }} · {{ celebrate_booking.screen_name }}</span></div>
+      <div class="summary-line"><span>Showtime</span><span class="congrats-val">{{ celebrate_booking.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}</span></div>
+      <div class="summary-line"><span>Selected Seats</span><strong class="congrats-gold mono">{{ celebrate_booking.seat_names }}</strong></div>
+      <div class="summary-line"><span>Booking ID</span><strong class="congrats-val mono">{{ celebrate_booking.booking_reference }}</strong></div>
+      {% if celebrate_booking.food_order %}
+      <div class="summary-line">
+        <span>Selected Snacks</span>
+        <strong class="congrats-val">
+          {% for fi in celebrate_booking.food_order['items'] %}{{ fi.item_name }}{% if fi.selected_size != 'Regular' %} ({{ fi.selected_size }}){% endif %} × {{ fi.quantity }}{% if not loop.last %}, {% endif %}{% endfor %}
+        </strong>
+      </div>
+      <div class="congrats-pickup-note">
+        <i data-lucide="store" class="icon-xs"></i>
+        <span>Ref <strong class="mono">{{ celebrate_booking.food_order.food_order_reference }}</strong> — Your snacks will be available for collection at the theatre counter.</span>
+      </div>
+      {% endif %}
+      <div class="summary-total congrats-total">
+        <span>Total Amount</span>
+        <span class="congrats-gold mono">₹{{ '%.2f'|format(celebrate_booking.total_amount) }}</span>
+      </div>
+    </div>
+
+    <blockquote class="congrats-quote">
+      "Every great story begins with a single moment. Tonight, make it yours."
+    </blockquote>
+
+    <div class="two-col congrats-actions">
+      <button type="button"
+              class="btn btn-gold"
+              id="congrats-view-ticket-btn"
+              data-open-ticket
+              data-ref="{{ celebrate_booking.booking_reference }}"
+              data-qr="{{ celebrate_booking.qr_payload }}"
+              data-title="{{ celebrate_booking.title }}"
+              data-venue="{{ celebrate_booking.theatre_name }} · {{ celebrate_booking.screen_name }}"
+              data-time="{{ celebrate_booking.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}"
+              data-seats="{{ celebrate_booking.seat_names or '—' }}"
+              data-amount="₹{{ '%.2f'|format(celebrate_booking.total_amount) }}"
+              data-food="{% if celebrate_booking.food_order %}{{ celebrate_booking.food_order.food_order_reference }} · {% for fi in celebrate_booking.food_order['items'] %}{{ fi.item_name }}{% if fi.selected_size != 'Regular' %} ({{ fi.selected_size }}){% endif %} × {{ fi.quantity }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}">
+        <i data-lucide="ticket" class="icon-sm"></i> View My Ticket
+      </button>
+      <a href="{{ url_for('index') }}" class="btn btn-secondary congrats-home-btn">
+        Back to Home
+      </a>
+    </div>
+  </div>
+</div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}

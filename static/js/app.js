@@ -176,129 +176,355 @@ document.addEventListener("DOMContentLoaded", () => {
       mobileCheckoutBtn.addEventListener("click", openCheckout);
     }
 
-    const rzpBtn = document.getElementById("razorpay-pay-btn");
-    if (rzpBtn && (bookingForm.dataset.paymentMode === "razorpay_test" || bookingForm.dataset.paymentMode === "razorpay_live")) {
-      const errEl = document.getElementById("checkout-error");
-      const showCheckoutError = (msg) => {
-        if (!errEl) return;
-        errEl.textContent = msg;
-        errEl.style.display = "block";
-      };
-      const resetPayBtn = () => {
-        rzpBtn.disabled = false;
-        rzpBtn.textContent = "Proceed to Pay";
-      };
+    updateSeats();
+  }
 
-      rzpBtn.addEventListener("click", async () => {
-        const selectedIds = boxes.filter((b) => b.checked).map((b) => Number(b.value));
-        const showId = Number(bookingForm.querySelector('input[name="show_id"]')?.value || 0);
-        const csrfToken = bookingForm.querySelector('input[name="csrf_token"]')?.value
-          || document.querySelector('meta[name="csrf-token"]')?.content
-          || "";
-        if (!selectedIds.length || !showId) {
-          showCheckoutError("Select at least one seat before proceeding.");
+  // 4b. Reusable Razorpay Payment Handler (works on Checkout Modal with optional snacks)
+  const attachRazorpayCheckout = (checkoutForm, getSeatIds, getFoodState) => {
+    const rzpBtn = document.getElementById("razorpay-pay-btn");
+    if (!rzpBtn || !checkoutForm) return;
+    const pMode = checkoutForm.dataset.paymentMode;
+    if (pMode !== "razorpay_test" && pMode !== "razorpay_live") return;
+
+    const errEl = document.getElementById("checkout-error");
+    const showCheckoutError = (msg) => {
+      if (!errEl) return;
+      errEl.textContent = msg;
+      errEl.style.display = "block";
+    };
+    const resetPayBtn = () => {
+      rzpBtn.disabled = false;
+      rzpBtn.textContent = "Proceed to Pay";
+    };
+
+    rzpBtn.addEventListener("click", async () => {
+      const selectedIds = getSeatIds();
+      const foodState = getFoodState ? getFoodState() : { items: [], skip: true };
+      const showId = Number(checkoutForm.querySelector('input[name="show_id"]')?.value || 0);
+      const csrfToken = checkoutForm.querySelector('input[name="csrf_token"]')?.value
+        || document.querySelector('meta[name="csrf-token"]')?.content
+        || "";
+      if (!selectedIds.length || !showId) {
+        showCheckoutError("Select at least one seat before proceeding.");
+        return;
+      }
+      if (errEl) {
+        errEl.style.display = "none";
+        errEl.textContent = "";
+      }
+      rzpBtn.disabled = true;
+      rzpBtn.textContent = "Creating Order...";
+
+      try {
+        const orderRes = await fetch("/api/create-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+          body: JSON.stringify({
+            show_id: showId,
+            seat_ids: selectedIds,
+            food_items: foodState.items,
+            skip_food: foodState.skip,
+          }),
+        });
+        const orderData = await orderRes.json().catch(() => ({}));
+        if (!orderRes.ok || !orderData.order_id) {
+          showCheckoutError(orderData.error || "Unable to initialize payment order. Please try again.");
+          resetPayBtn();
           return;
         }
-        if (errEl) {
-          errEl.style.display = "none";
-          errEl.textContent = "";
+        if (typeof window.Razorpay !== "function") {
+          showCheckoutError("Razorpay Checkout failed to load. Check your network connection and retry.");
+          resetPayBtn();
+          return;
         }
-        rzpBtn.disabled = true;
-        rzpBtn.textContent = "Creating Order...";
 
-        try {
-          const orderRes = await fetch("/api/create-order", {
+        rzpBtn.textContent = "Waiting for Payment...";
+        const options = {
+          key: orderData.key_id || checkoutForm.dataset.razorpayKey,
+          amount: orderData.amount,
+          currency: orderData.currency || "INR",
+          name: "CineBook",
+          description: checkoutForm.dataset.movieTitle || "Movie Ticket Booking",
+          order_id: orderData.order_id,
+          prefill: {
+            name: checkoutForm.dataset.userName || "",
+            email: checkoutForm.dataset.userEmail || "",
+          },
+          theme: { color: "#e84a5f" },
+          handler: async (response) => {
+            rzpBtn.textContent = "Verifying Payment...";
+            try {
+              const verifyRes = await fetch("/api/verify-payment", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+                body: JSON.stringify({
+                  show_id: showId,
+                  seat_ids: selectedIds,
+                  razorpay_order_id: response.razorpay_order_id,
+                  razorpay_payment_id: response.razorpay_payment_id,
+                  razorpay_signature: response.razorpay_signature,
+                }),
+              });
+              const verifyData = await verifyRes.json().catch(() => ({}));
+              if (verifyRes.ok && verifyData.success && verifyData.redirect_url) {
+                window.location.assign(verifyData.redirect_url);
+                return;
+              }
+              showCheckoutError(verifyData.error || "Payment verification failed. Seats were not booked.");
+              resetPayBtn();
+            } catch (_err) {
+              showCheckoutError("Network error while verifying payment. Check My Bookings before retrying.");
+              resetPayBtn();
+            }
+          },
+          modal: {
+            ondismiss: async () => {
+              await fetch("/api/payment-failed", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+                body: JSON.stringify({
+                  razorpay_order_id: orderData.order_id,
+                  reason: "Payment window closed before completion.",
+                }),
+              }).catch(() => {});
+              showCheckoutError("Payment cancelled before completion. No seats were charged.");
+              resetPayBtn();
+            },
+          },
+        };
+
+        const rzp = new window.Razorpay(options);
+        rzp.on("payment.failed", async (resp) => {
+          const desc = resp?.error?.description || "Payment was declined by the gateway.";
+          await fetch("/api/payment-failed", {
             method: "POST",
             headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-            body: JSON.stringify({ show_id: showId, seat_ids: selectedIds }),
-          });
-          const orderData = await orderRes.json().catch(() => ({}));
-          if (!orderRes.ok || !orderData.order_id) {
-            showCheckoutError(orderData.error || "Unable to initialize payment order. Please try again.");
-            resetPayBtn();
-            return;
-          }
-          if (typeof window.Razorpay !== "function") {
-            showCheckoutError("Razorpay Checkout failed to load. Check your network connection and retry.");
-            resetPayBtn();
-            return;
-          }
-
-          rzpBtn.textContent = "Waiting for Payment...";
-          const options = {
-            key: orderData.key_id || bookingForm.dataset.razorpayKey,
-            amount: orderData.amount,
-            currency: orderData.currency || "INR",
-            name: "CineBook",
-            description: bookingForm.dataset.movieTitle || "Movie Ticket Booking",
-            order_id: orderData.order_id,
-            prefill: {
-              name: bookingForm.dataset.userName || "",
-              email: bookingForm.dataset.userEmail || "",
-            },
-            theme: { color: "#e84a5f" },
-            handler: async (response) => {
-              rzpBtn.textContent = "Verifying Payment...";
-              try {
-                const verifyRes = await fetch("/api/verify-payment", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-                  body: JSON.stringify({
-                    show_id: showId,
-                    seat_ids: selectedIds,
-                    razorpay_order_id: response.razorpay_order_id,
-                    razorpay_payment_id: response.razorpay_payment_id,
-                    razorpay_signature: response.razorpay_signature,
-                  }),
-                });
-                const verifyData = await verifyRes.json().catch(() => ({}));
-                if (verifyRes.ok && verifyData.success && verifyData.redirect_url) {
-                  window.location.assign(verifyData.redirect_url);
-                  return;
-                }
-                showCheckoutError(verifyData.error || "Payment verification failed. Seats were not booked.");
-                resetPayBtn();
-              } catch (_err) {
-                showCheckoutError("Network error while verifying payment. Check My Bookings before retrying.");
-                resetPayBtn();
-              }
-            },
-            modal: {
-              ondismiss: async () => {
-                await fetch("/api/payment-failed", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-                  body: JSON.stringify({
-                    razorpay_order_id: orderData.order_id,
-                    reason: "Payment window closed before completion.",
-                  }),
-                }).catch(() => {});
-                showCheckoutError("Payment cancelled before completion. No seats were charged.");
-                resetPayBtn();
-              },
-            },
-          };
-
-          const rzp = new window.Razorpay(options);
-          rzp.on("payment.failed", async (resp) => {
-            const desc = resp?.error?.description || "Payment was declined by the gateway.";
-            await fetch("/api/payment-failed", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-              body: JSON.stringify({ razorpay_order_id: orderData.order_id, reason: desc }),
-            }).catch(() => {});
-            showCheckoutError(desc);
-            resetPayBtn();
-          });
-          rzp.open();
-        } catch (_err) {
-          showCheckoutError("Unable to reach the payment endpoint. Please retry.");
+            body: JSON.stringify({ razorpay_order_id: orderData.order_id, reason: desc }),
+          }).catch(() => {});
+          showCheckoutError(desc);
           resetPayBtn();
-        }
-      });
-    }
+        });
+        rzp.open();
+      } catch (_err) {
+        showCheckoutError("Unable to reach the payment endpoint. Please retry.");
+        resetPayBtn();
+      }
+    });
+  };
 
-    updateSeats();
+  // 4c. Optional Food & Beverage Ordering Flow (/show/<id>/food)
+  const foodExp = document.getElementById("food-experience");
+  const foodCheckoutForm = document.getElementById("food-checkout-form");
+  if (foodExp && foodCheckoutForm) {
+    const ticketTotal = Number(foodExp.dataset.ticketTotal || "0");
+    const foodTaxPct = Number(foodExp.dataset.foodTaxPct || "5");
+    const cart = new Map(); // key = `${id}:${size}` -> { food_item_id, name, size, price, quantity }
+    let skipFoodMode = false;
+
+    const cartCountEl = document.getElementById("food-cart-count");
+    const cartListEl = document.getElementById("food-cart-list");
+    const foodSubEl = document.getElementById("food-subtotal-display");
+    const foodTaxEl = document.getElementById("food-tax-display");
+    const grandTotalEl = document.getElementById("grand-total-display");
+    const mobileSummaryEl = document.getElementById("mobile-food-summary");
+    const mobileGrandEl = document.getElementById("mobile-grand-total");
+    const foodItemsInput = document.getElementById("food-items-input");
+    const skipFoodInput = document.getElementById("skip-food-input");
+    const checkoutModal = document.getElementById("checkout-modal");
+
+    const computeFoodTotals = (itemsArr) => {
+      const subtotal = itemsArr.reduce((acc, it) => acc + it.price * it.quantity, 0);
+      const tax = Math.round(subtotal * foodTaxPct) / 100;
+      const grand = ticketTotal + subtotal + tax;
+      const count = itemsArr.reduce((acc, it) => acc + it.quantity, 0);
+      return { subtotal, tax, grand, count };
+    };
+
+    const escapeHtml = (str) => String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+    const syncCartUI = () => {
+      const items = [...cart.values()];
+      const { subtotal, tax, grand, count } = computeFoodTotals(items);
+
+      if (cartCountEl) cartCountEl.textContent = `${count} item${count === 1 ? "" : "s"}`;
+      if (foodSubEl) foodSubEl.textContent = `₹${subtotal.toFixed(2)}`;
+      if (foodTaxEl) foodTaxEl.textContent = `₹${tax.toFixed(2)}`;
+      if (grandTotalEl) grandTotalEl.textContent = `₹${grand.toFixed(2)}`;
+
+      const seatCnt = foodCheckoutForm.querySelectorAll('input[name="seat_ids"]').length;
+      if (mobileSummaryEl) {
+        mobileSummaryEl.textContent = `${seatCnt} seat${seatCnt === 1 ? "" : "s"} · ${count} snack${count === 1 ? "" : "s"}`;
+      }
+      if (mobileGrandEl) mobileGrandEl.textContent = `₹${grand.toFixed(2)}`;
+
+      if (cartListEl) {
+        cartListEl.innerHTML = items.length
+          ? items.map((it) => {
+              const key = `${it.food_item_id}:${it.size}`;
+              const sizeTag = it.size !== "Regular" ? ` (${escapeHtml(it.size)})` : "";
+              return `
+                <div class="food-cart-row" data-cart-key="${escapeHtml(key)}">
+                  <div class="food-cart-info">
+                    <strong>${escapeHtml(it.name)}${sizeTag}</strong>
+                    <span class="mono muted">₹${(it.price * it.quantity).toFixed(2)}</span>
+                  </div>
+                  <div class="food-cart-actions">
+                    <button type="button" class="cart-mini-btn" data-cart-delta="-1" data-key="${escapeHtml(key)}" aria-label="Decrease quantity">−</button>
+                    <span class="mono">${it.quantity}</span>
+                    <button type="button" class="cart-mini-btn" data-cart-delta="1" data-key="${escapeHtml(key)}" aria-label="Increase quantity">+</button>
+                    <button type="button" class="cart-remove-btn" data-cart-remove="${escapeHtml(key)}" aria-label="Remove item">×</button>
+                  </div>
+                </div>
+              `;
+            }).join("")
+          : '<p class="seat-empty-note">No snacks added yet. Snacks are completely optional.</p>';
+      }
+    };
+
+    // Category filters
+    const catBtns = [...foodExp.querySelectorAll("[data-food-cat]")];
+    const catSections = [...foodExp.querySelectorAll("[data-cat-section]")];
+    catBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        catBtns.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.foodCat;
+        catSections.forEach((sec) => {
+          sec.style.display = (target === "ALL" || sec.dataset.catSection === target) ? "" : "none";
+        });
+      });
+    });
+
+    // Product card interactions (size selector, qty stepper, Add button)
+    foodExp.querySelectorAll(".food-card").forEach((card) => {
+      const priceEl = card.querySelector("[data-card-price]");
+      const qtyValEl = card.querySelector("[data-qty-val]");
+      const sizeButtons = [...card.querySelectorAll("[data-select-size]")];
+
+      sizeButtons.forEach((szBtn) => {
+        szBtn.addEventListener("click", () => {
+          sizeButtons.forEach((b) => b.classList.remove("active"));
+          szBtn.classList.add("active");
+          card.dataset.size = szBtn.dataset.selectSize;
+          if (priceEl) priceEl.textContent = `₹${Number(szBtn.dataset.sizePrice).toFixed(2)}`;
+        });
+      });
+
+      card.querySelectorAll("[data-qty-step]").forEach((stepBtn) => {
+        stepBtn.addEventListener("click", () => {
+          const cur = Number(qtyValEl?.textContent || "1");
+          const next = Math.max(1, Math.min(20, cur + Number(stepBtn.dataset.qtyStep)));
+          if (qtyValEl) qtyValEl.textContent = String(next);
+        });
+      });
+
+      const addBtn = card.querySelector("[data-add-food]");
+      addBtn?.addEventListener("click", () => {
+        const fid = Number(card.dataset.foodId);
+        const name = card.dataset.foodName;
+        const size = card.dataset.size || "Regular";
+        const sizePrices = JSON.parse(card.dataset.sizePrices || "{}");
+        const price = Number(sizePrices[size] ?? Object.values(sizePrices)[0] ?? 0);
+        const qty = Number(qtyValEl?.textContent || "1");
+        const key = `${fid}:${size}`;
+
+        if (cart.has(key)) {
+          const existing = cart.get(key);
+          existing.quantity = Math.min(20, existing.quantity + qty);
+        } else {
+          cart.set(key, { food_item_id: fid, name, size, price, quantity: qty });
+        }
+        if (qtyValEl) qtyValEl.textContent = "1";
+        addBtn.textContent = "Added ✓";
+        setTimeout(() => { addBtn.textContent = "Add"; }, 800);
+        syncCartUI();
+      });
+    });
+
+    // Cart item increment/decrement/remove delegation
+    cartListEl?.addEventListener("click", (e) => {
+      const deltaBtn = e.target.closest("[data-cart-delta]");
+      if (deltaBtn) {
+        const key = deltaBtn.dataset.key;
+        const entry = cart.get(key);
+        if (!entry) return;
+        const nextQty = entry.quantity + Number(deltaBtn.dataset.cartDelta);
+        if (nextQty <= 0) {
+          cart.delete(key);
+        } else {
+          entry.quantity = Math.min(20, nextQty);
+        }
+        syncCartUI();
+        return;
+      }
+      const removeBtn = e.target.closest("[data-cart-remove]");
+      if (removeBtn) {
+        cart.delete(removeBtn.dataset.cartRemove);
+        syncCartUI();
+      }
+    });
+
+    const openFoodCheckoutModal = (forceSkip) => {
+      skipFoodMode = Boolean(forceSkip);
+      const items = skipFoodMode ? [] : [...cart.values()];
+      const { subtotal, tax, grand } = computeFoodTotals(items);
+
+      if (skipFoodInput) skipFoodInput.value = skipFoodMode ? "1" : "0";
+      if (foodItemsInput) {
+        foodItemsInput.value = JSON.stringify(
+          items.map((it) => ({ food_item_id: it.food_item_id, size: it.size, quantity: it.quantity }))
+        );
+      }
+
+      const modalFoodEl = document.getElementById("modal-food-items");
+      const modalFoodSubEl = document.getElementById("modal-food-sub");
+      const modalFoodTaxEl = document.getElementById("modal-food-tax");
+      const modalTotalEl = document.getElementById("modal-total");
+      const pickupNoteEl = document.getElementById("modal-pickup-note");
+      const errEl = document.getElementById("checkout-error");
+
+      if (modalFoodEl) {
+        modalFoodEl.textContent = items.length
+          ? items.map((it) => `${it.name}${it.size !== "Regular" ? ` (${it.size})` : ""} × ${it.quantity}`).join(", ")
+          : "None (Tickets Only)";
+      }
+      if (modalFoodSubEl) modalFoodSubEl.textContent = `₹${subtotal.toFixed(2)}`;
+      if (modalFoodTaxEl) modalFoodTaxEl.textContent = `₹${tax.toFixed(2)}`;
+      if (modalTotalEl) modalTotalEl.textContent = `₹${grand.toFixed(2)}`;
+      if (pickupNoteEl) pickupNoteEl.style.display = items.length ? "flex" : "none";
+      if (errEl) {
+        errEl.style.display = "none";
+        errEl.textContent = "";
+      }
+
+      checkoutModal?.classList.add("open");
+    };
+
+    document.getElementById("food-continue-payment-btn")?.addEventListener("click", () => openFoodCheckoutModal(false));
+    document.getElementById("mobile-food-pay-btn")?.addEventListener("click", () => openFoodCheckoutModal(false));
+    document.getElementById("food-skip-snacks-btn")?.addEventListener("click", () => openFoodCheckoutModal(true));
+    document.getElementById("mobile-food-skip-btn")?.addEventListener("click", () => openFoodCheckoutModal(true));
+
+    attachRazorpayCheckout(
+      foodCheckoutForm,
+      () => [...foodCheckoutForm.querySelectorAll('input[name="seat_ids"]')].map((el) => Number(el.value)),
+      () => ({
+        skip: skipFoodMode,
+        items: skipFoodMode
+          ? []
+          : [...cart.values()].map((it) => ({
+              food_item_id: it.food_item_id,
+              size: it.size,
+              quantity: it.quantity,
+            })),
+      })
+    );
+
+    syncCartUI();
   }
 
   // 5. Generic Modal Close Handlers (Esc + backdrop + close buttons)
@@ -342,6 +568,18 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("tk-time").textContent = btn.dataset.time;
         document.getElementById("tk-seats").textContent = btn.dataset.seats;
         document.getElementById("tk-amount").textContent = btn.dataset.amount;
+
+        const foodWrap = document.getElementById("tk-food-wrap");
+        const foodEl = document.getElementById("tk-food");
+        if (foodWrap && foodEl) {
+          if (btn.dataset.food) {
+            foodEl.textContent = btn.dataset.food;
+            foodWrap.style.display = "flex";
+          } else {
+            foodWrap.style.display = "none";
+          }
+        }
+        document.getElementById("congrats-modal")?.classList.remove("open");
 
         const qrContainer = document.getElementById("tk-qr");
         if (qrContainer) {
@@ -469,6 +707,23 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       notifDropReadAll.remove();
     });
+  }
+
+  // 10. Subtle Cinematic Congratulations Confetti
+  const confettiRoot = document.getElementById("congrats-confetti");
+  if (confettiRoot && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const palette = ["#f0c05a", "#e84a5f", "#f4f7fb", "#34d399", "#ffd97d"];
+    const frag = document.createDocumentFragment();
+    for (let i = 0; i < 36; i++) {
+      const piece = document.createElement("span");
+      piece.className = "confetti-piece";
+      piece.style.left = `${(i * 2.8 + (i % 5) * 1.7) % 100}%`;
+      piece.style.backgroundColor = palette[i % palette.length];
+      piece.style.animationDelay = `${(i % 9) * 0.12}s`;
+      piece.style.animationDuration = `${2.4 + (i % 4) * 0.45}s`;
+      frag.appendChild(piece);
+    }
+    confettiRoot.appendChild(frag);
   }
 });
 

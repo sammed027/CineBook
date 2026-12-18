@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-mkdir -p /app/static/uploads/posters
+mkdir -p /app/static/uploads/posters /app/static/uploads/food
 
 # Ensure mounted persistent volume at /app/static/uploads is writable by cinebook user
 if [ "$(id -u)" = "0" ]; then

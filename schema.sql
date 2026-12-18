@@ -80,6 +80,9 @@ CREATE TABLE IF NOT EXISTS bookings (
   show_id INT NOT NULL,
   total_amount DECIMAL(10,2) NOT NULL,
   status ENUM('Confirmed','Cancelled') NOT NULL DEFAULT 'Confirmed',
+  ticket_amount DECIMAL(10,2) NULL,
+  food_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   booked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   cancelled_at DATETIME NULL,
   FOREIGN KEY (user_id) REFERENCES users(user_id),
@@ -113,6 +116,7 @@ INSERT IGNORE INTO app_settings (setting_key, setting_value) VALUES
   ('site_name', 'CineBook'),
   ('default_city', 'Hubballi'),
   ('convenience_fee_pct', '0'),
+  ('food_tax_pct', '5'),
   ('cancel_cutoff_minutes', '30'),
   ('support_email', 'support@cinebook.in');
 
@@ -159,6 +163,7 @@ CREATE TABLE IF NOT EXISTS payments (
   status ENUM('Created','Pending','Successful','Failed','Cancelled') NOT NULL DEFAULT 'Created',
   verified_signature TINYINT(1) NOT NULL DEFAULT 0,
   failure_reason VARCHAR(255) NULL,
+  food_payload_json TEXT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE SET NULL,
@@ -166,6 +171,60 @@ CREATE TABLE IF NOT EXISTS payments (
   FOREIGN KEY (show_id) REFERENCES shows(show_id),
   INDEX idx_payments_user_status (user_id, status),
   INDEX idx_payments_booking (booking_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS food_items (
+  food_item_id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  category ENUM('Popcorn','Cold Drinks','Vegetarian Snacks','Other Snacks','Combo Offers') NOT NULL,
+  description VARCHAR(280) NOT NULL,
+  image_url VARCHAR(500) NOT NULL,
+  has_sizes TINYINT(1) NOT NULL DEFAULT 0,
+  price_default DECIMAL(8,2) NOT NULL,
+  price_small DECIMAL(8,2) NULL,
+  price_medium DECIMAL(8,2) NULL,
+  price_large DECIMAL(8,2) NULL,
+  is_veg TINYINT(1) NOT NULL DEFAULT 1,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  display_order INT NOT NULL DEFAULT 10,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_food_name_cat (name, category),
+  INDEX idx_food_active_cat (is_active, category, display_order)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS food_orders (
+  food_order_id INT AUTO_INCREMENT PRIMARY KEY,
+  food_order_reference VARCHAR(24) NOT NULL UNIQUE,
+  booking_id INT NOT NULL UNIQUE,
+  user_id INT NOT NULL,
+  theatre_id INT NOT NULL,
+  show_id INT NOT NULL,
+  total_food_amount DECIMAL(10,2) NOT NULL,
+  food_tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+  status ENUM('Pending','Preparing','Ready for Pickup','Collected','Cancelled') NOT NULL DEFAULT 'Pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(user_id),
+  FOREIGN KEY (theatre_id) REFERENCES theatres(theatre_id),
+  FOREIGN KEY (show_id) REFERENCES shows(show_id),
+  INDEX idx_food_orders_status_date (status, created_at),
+  INDEX idx_food_orders_theatre_date (theatre_id, created_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS food_order_items (
+  food_order_item_id INT AUTO_INCREMENT PRIMARY KEY,
+  food_order_id INT NOT NULL,
+  food_item_id INT NOT NULL,
+  item_name VARCHAR(120) NOT NULL,
+  selected_size ENUM('Regular','Small','Medium','Large') NOT NULL DEFAULT 'Regular',
+  quantity INT NOT NULL,
+  unit_price DECIMAL(8,2) NOT NULL,
+  line_total DECIMAL(10,2) NOT NULL,
+  FOREIGN KEY (food_order_id) REFERENCES food_orders(food_order_id) ON DELETE CASCADE,
+  FOREIGN KEY (food_item_id) REFERENCES food_items(food_item_id),
+  INDEX idx_foi_order (food_order_id)
 ) ENGINE=InnoDB;
 
 -- Theatres & Screens

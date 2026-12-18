@@ -106,11 +106,17 @@ def apply_schema():
         conn = mysql.connector.connect(**cfg)
         cur = conn.cursor()
         cur.execute(
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = %s AND table_name = 'payments'",
+            """
+            SELECT COUNT(*) FROM information_schema.tables
+            WHERE table_schema = %s
+              AND table_name IN ('payments', 'food_items', 'food_orders', 'food_order_items')
+            """,
             (cfg["database"],),
         )
-        exists = cur.fetchone()[0] > 0
-        if exists:
+        all_tables_exist = cur.fetchone()[0] >= 4
+        if all_tables_exist:
+            _ensure_additive_columns(cur, cfg["database"])
+            conn.commit()
             cur.close()
             conn.close()
             return
@@ -146,7 +152,82 @@ def apply_schema():
             if upper.startswith("CREATE DATABASE") or upper.startswith("USE "):
                 continue
             cur.execute(stmt)
+        _ensure_additive_columns(cur, cfg["database"])
         conn.commit()
+    finally:
+        conn.close()
+
+
+def _ensure_additive_columns(cur, db_name):
+    """Apply safe additive column migrations on existing databases without data loss."""
+    additions = [
+        ("bookings", "ticket_amount", "ALTER TABLE bookings ADD COLUMN ticket_amount DECIMAL(10,2) NULL AFTER status"),
+        ("bookings", "food_amount", "ALTER TABLE bookings ADD COLUMN food_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER ticket_amount"),
+        ("bookings", "tax_amount", "ALTER TABLE bookings ADD COLUMN tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER food_amount"),
+        ("payments", "food_payload_json", "ALTER TABLE payments ADD COLUMN food_payload_json TEXT NULL AFTER failure_reason"),
+    ]
+    for tbl, col, ddl in additions:
+        cur.execute(
+            """
+            SELECT COUNT(*) FROM information_schema.columns
+            WHERE table_schema = %s AND table_name = %s AND column_name = %s
+            """,
+            (db_name, tbl, col),
+        )
+        if cur.fetchone()[0] == 0:
+            cur.execute(ddl)
+    cur.execute(
+        "INSERT IGNORE INTO app_settings (setting_key, setting_value) VALUES ('food_tax_pct', '5')"
+    )
+
+
+INITIAL_FOOD_MENU = [
+    # A. POPCORN
+    ("Small Popcorn", "Popcorn", "Lightly salted golden theatre kernels served fresh in a handy solo tub.", "/static/food/classic-popcorn.jpg", 0, 120.00, None, None, None, 1, 10),
+    ("Medium Popcorn", "Popcorn", "Crisp cinema-popped kernels — ideal portion for an interval snack.", "/static/food/classic-popcorn.jpg", 0, 170.00, None, None, None, 1, 20),
+    ("Large Popcorn", "Popcorn", "Jumbo theatre tub overflowing with crunchy fresh-popped corn.", "/static/food/classic-popcorn.jpg", 0, 220.00, None, None, None, 1, 30),
+    ("Butter Popcorn", "Popcorn", "Warm cinema popcorn drizzled with rich golden theatre butter.", "/static/food/butter-popcorn.jpg", 1, 210.00, 150.00, 210.00, 270.00, 1, 40),
+    ("Salted Popcorn", "Popcorn", "Classic sea-salted gourmet popcorn popped hot before your show.", "/static/food/classic-popcorn.jpg", 1, 180.00, 130.00, 180.00, 230.00, 1, 50),
+    # B. COLD DRINKS
+    ("Chilled Soft Drink", "Cold Drinks", "Ice-cold fizzy cola served in a tall cinema cup with lid and straw.", "/static/food/cold-drink.jpg", 1, 130.00, 90.00, 130.00, 170.00, 1, 10),
+    ("Iced Peach Tea", "Cold Drinks", "Refreshing brewed tea infused with ripe peach over crystal ice.", "/static/food/iced-cooler.jpg", 1, 140.00, 110.00, 140.00, 170.00, 1, 20),
+    ("Sparkling Mint Cooler", "Cold Drinks", "Zesty lime fizz muddled with garden-fresh mint leaves.", "/static/food/iced-cooler.jpg", 1, 150.00, 120.00, 150.00, 190.00, 1, 30),
+    # C. VEGETARIAN SNACKS
+    ("Veg Puff", "Vegetarian Snacks", "Flaky golden puff pastry filled with spiced mixed vegetables.", "/static/food/veg-puff.jpg", 0, 80.00, None, None, None, 1, 10),
+    ("Paneer Puff", "Vegetarian Snacks", "Crispy baked puff stuffed with soft masala paneer cubes.", "/static/food/veg-puff.jpg", 0, 110.00, None, None, None, 1, 20),
+    ("Veg Sandwich", "Vegetarian Snacks", "Toasted multigrain sandwich layered with grilled veggies and melted cheese.", "/static/food/veg-sandwich.jpg", 0, 140.00, None, None, None, 1, 30),
+    ("Samosa", "Vegetarian Snacks", "Two crispy golden Punjabi samosas served warm with mint chutney.", "/static/food/samosa.jpg", 0, 90.00, None, None, None, 1, 40),
+    # D. OTHER SNACKS
+    ("Nachos with Cheese", "Other Snacks", "Crunchy tortilla chips topped with warm cheddar dip and jalapenos.", "/static/food/nachos-cheese.jpg", 0, 190.00, None, None, None, 1, 10),
+    ("French Fries", "Other Snacks", "Crisp golden shoestring fries dusted with classic theatre seasoning.", "/static/food/french-fries.jpg", 1, 140.00, 110.00, 140.00, 180.00, 1, 20),
+    # E. COMBO OFFERS
+    ("Popcorn + Cold Drink", "Combo Offers", "Any classic salted popcorn tub paired with an ice-cold fountain drink.", "/static/food/combo-classic.jpg", 1, 260.00, 190.00, 260.00, 330.00, 1, 10),
+    ("Large Popcorn + Two Drinks", "Combo Offers", "Sharing feast: one jumbo butter popcorn tub with two chilled medium drinks.", "/static/food/combo-classic.jpg", 0, 390.00, None, None, None, 1, 20),
+    ("Friends Combo", "Combo Offers", "The squad pack: two medium popcorns, two cold drinks, and cheesy nachos.", "/static/food/combo-friends.jpg", 0, 590.00, None, None, None, 1, 30),
+]
+
+
+def seed_food_menu():
+    """Seed initial configurable theatre food menu ONLY when food_items table is empty."""
+    cfg = get_db_config()
+    conn = mysql.connector.connect(**cfg)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) FROM food_items")
+        if cur.fetchone()[0] == 0:
+            cur.executemany(
+                """
+                INSERT INTO food_items (
+                    name, category, description, image_url, has_sizes,
+                    price_default, price_small, price_medium, price_large,
+                    is_veg, is_active, display_order
+                )
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,1,%s)
+                """,
+                INITIAL_FOOD_MENU,
+            )
+            conn.commit()
+            print(f"[init_db] Seeded {len(INITIAL_FOOD_MENU)} configurable food & beverage items.")
     finally:
         conn.close()
 
@@ -286,6 +367,7 @@ def main():
 
     wait_for_db(timeout_seconds=args.wait_seconds)
     apply_schema()
+    seed_food_menu()
     if args.seed_demo or os.getenv("SEED_DEMO_DATA", "0") == "1":
         seed_demo_data()
     print("[init_db] Database ready.")

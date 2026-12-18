@@ -51,10 +51,16 @@ from notification_service import (
 )
 from payment_service import (
     PaymentError,
+    compute_authoritative_order_totals,
     create_razorpay_order_for_show,
     get_payment_config,
     mark_payment_attempt_failed,
     verify_and_finalize_razorpay_payment,
+)
+from food_service import (
+    create_food_order_for_booking,
+    fetch_food_orders_for_bookings,
+    get_active_food_menu,
 )
 
 # =========================================================
@@ -378,6 +384,100 @@ def seat_selection(show_id):
     )
 
 
+@app.route("/show/<int:show_id>/food")
+@login_required
+def food_selection(show_id):
+    seat_ids = sorted(set(request.args.getlist("seat_ids", type=int)))
+    if not seat_ids:
+        flash("Select at least one seat before choosing snacks.", "warning")
+        return redirect(url_for("seat_selection", show_id=show_id))
+    if len(seat_ids) > 10:
+        flash("You can book at most 10 seats in a single reservation.", "warning")
+        return redirect(url_for("seat_selection", show_id=show_id))
+
+    show = query_one("""
+        SELECT
+            sh.show_id, sh.screen_id, sh.start_time, sh.format, sh.language, sh.base_price,
+            m.movie_id, m.title, m.poster_url, m.certificate, m.duration_minutes,
+            sc.screen_name, sc.screen_type, th.theatre_id, th.name AS theatre_name, th.location
+        FROM shows sh
+        JOIN movies m ON m.movie_id = sh.movie_id
+        JOIN screens sc ON sc.screen_id = sh.screen_id
+        JOIN theatres th ON th.theatre_id = sc.theatre_id
+        WHERE sh.show_id = %s
+          AND sh.status = 'Scheduled'
+          AND sh.start_time > NOW()
+          AND m.status = 'Active'
+    """, (show_id,))
+    if not show:
+        flash("Show not found or no longer open for booking.", "danger")
+        return redirect(url_for("index"))
+
+    placeholders = ",".join(["%s"] * len(seat_ids))
+    seats = query_all(
+        f"""
+        SELECT s.seat_id, s.row_label, s.seat_number, s.seat_type, s.price AS screen_seat_price,
+               IF(sa.seat_id IS NULL, 0, 1) AS is_booked
+        FROM seats s
+        LEFT JOIN seat_allocations sa ON sa.seat_id = s.seat_id AND sa.show_id = %s
+        WHERE s.screen_id = %s AND s.seat_id IN ({placeholders})
+        ORDER BY s.row_label, s.seat_number
+        """,
+        tuple([show_id, show["screen_id"]] + seat_ids),
+    )
+    if len(seats) != len(seat_ids):
+        flash("One or more selected seats do not belong to this screen.", "danger")
+        return redirect(url_for("seat_selection", show_id=show_id))
+    if any(s["is_booked"] for s in seats):
+        flash("Sorry! One or more selected seats were just booked by another customer. Please pick fresh seats.", "danger")
+        return redirect(url_for("seat_selection", show_id=show_id))
+
+    min_row = query_one("SELECT MIN(price) AS min_price FROM seats WHERE screen_id = %s", (show["screen_id"],))
+    min_screen_price = min_row["min_price"] if min_row and min_row["min_price"] is not None else Decimal("180.00")
+
+    cfg = get_settings()
+    fee_pct = Decimal(str(cfg.get("convenience_fee_pct", "0") or "0"))
+    food_tax_pct = Decimal(str(cfg.get("food_tax_pct", "5") or "5"))
+
+    tier_labels = {"recliner": "Recliner", "premium": "Premium", "regular": "Regular"}
+    selected_seat_rows = []
+    ticket_subtotal = Decimal("0.00")
+    for s in seats:
+        price = compute_seat_price(show["base_price"], s["screen_seat_price"], min_screen_price)
+        ticket_subtotal += price
+        selected_seat_rows.append({
+            "seat_id": s["seat_id"],
+            "label": f"{s['row_label']}{s['seat_number']}",
+            "tier": tier_labels.get((s["seat_type"] or "regular").lower(), "Regular"),
+            "price": float(price),
+        })
+
+    ticket_fee = (ticket_subtotal * fee_pct / Decimal("100")).quantize(Decimal("0.01"))
+    ticket_total = (ticket_subtotal + ticket_fee).quantize(Decimal("0.01"))
+
+    raw_pmt = get_payment_config()
+    public_payment_cfg = {
+        "mode": raw_pmt["mode"],
+        "razorpay_enabled": raw_pmt["razorpay_enabled"],
+        "is_test_mode": raw_pmt["is_test_mode"],
+        "key_id": raw_pmt["key_id"] if raw_pmt["razorpay_enabled"] else "",
+    }
+
+    return render_template(
+        "food.html",
+        show=show,
+        selected_seats=selected_seat_rows,
+        seat_ids=seat_ids,
+        ticket_subtotal=float(ticket_subtotal),
+        ticket_fee=float(ticket_fee),
+        ticket_total=float(ticket_total),
+        fee_pct=float(fee_pct),
+        food_tax_pct=float(food_tax_pct),
+        food_groups=get_active_food_menu(),
+        payment_cfg=public_payment_cfg,
+    )
+
+
 # =========================================================
 # USER AUTHENTICATION & PROFILE
 # =========================================================
@@ -584,6 +684,8 @@ def profile():
 def book():
     show_id = request.form.get("show_id", type=int)
     seat_ids = request.form.getlist("seat_ids", type=int)
+    skip_food = request.form.get("skip_food", "0").strip() == "1"
+    food_items_raw = "" if skip_food else request.form.get("food_items_json", "")
 
     if not show_id or not seat_ids:
         flash("Select at least one seat to proceed.", "warning")
@@ -594,8 +696,6 @@ def book():
         flash("You can book at most 10 seats in a single reservation.", "warning")
         return redirect(url_for("seat_selection", show_id=show_id))
 
-    cfg = get_settings()
-    fee_pct = Decimal(str(cfg.get("convenience_fee_pct", "0") or "0"))
     conn = get_db()
     confirmed_booking_id = None
     confirmed_ref = None
@@ -604,83 +704,54 @@ def book():
         conn.start_transaction()
         cur = conn.cursor(dictionary=True)
 
-        # 1. Lock the show row to serialize concurrent booking attempts
-        cur.execute("""
-            SELECT sh.show_id, sh.screen_id, sh.base_price, sh.start_time
-            FROM shows sh
-            JOIN movies m ON m.movie_id = sh.movie_id
-            WHERE sh.show_id = %s
-              AND sh.status = 'Scheduled'
-              AND sh.start_time > NOW()
-              AND m.status = 'Active'
-            FOR UPDATE
-        """, (show_id,))
-        show = cur.fetchone()
-        if not show:
-            raise ValueError("This show is no longer open for booking.")
-
-        # 2. Fetch screen base price floor for category delta calculation
-        cur.execute("SELECT MIN(price) AS min_price FROM seats WHERE screen_id = %s", (show["screen_id"],))
-        min_row = cur.fetchone()
-        min_screen_price = min_row["min_price"] if min_row and min_row["min_price"] is not None else Decimal("180.00")
-
-        placeholders = ",".join(["%s"] * len(seat_ids))
-
-        # 3. Validate & lock requested seats on this screen
-        cur.execute(f"""
-            SELECT seat_id, price
-            FROM seats
-            WHERE screen_id = %s
-              AND seat_id IN ({placeholders})
-            ORDER BY seat_id
-            FOR UPDATE
-        """, tuple([show["screen_id"]] + seat_ids))
-        selected = cur.fetchall()
-
-        if len(selected) != len(seat_ids):
-            raise ValueError("One or more selected seats do not belong to this screen.")
-
-        # 4. Recheck active allocations
-        cur.execute(f"""
-            SELECT seat_id
-            FROM booking_seats
-            WHERE show_id = %s
-              AND seat_id IN ({placeholders})
-              AND allocation_status IN ('Held', 'Booked')
-            FOR UPDATE
-        """, tuple([show_id] + seat_ids))
-        if cur.fetchall():
-            raise ValueError("Sorry! One or more selected seats were just booked by another customer. Please choose another seat.")
-
-        seat_prices = [
-            (seat["seat_id"], compute_seat_price(show["base_price"], seat["price"], min_screen_price))
-            for seat in selected
-        ]
-        subtotal = sum(p for _, p in seat_prices)
-        fee = (subtotal * fee_pct / Decimal("100")).quantize(Decimal("0.01"))
-        total = subtotal + fee
+        totals = compute_authoritative_order_totals(
+            cur,
+            show_id,
+            seat_ids,
+            food_items=food_items_raw,
+            skip_food=skip_food,
+        )
         booking_reference = "CB" + uuid.uuid4().hex[:10].upper()
 
         cur.execute("""
-            INSERT INTO bookings (booking_reference, user_id, show_id, total_amount, status)
-            VALUES (%s, %s, %s, %s, 'Confirmed')
-        """, (booking_reference, session["user_id"], show_id, total))
+            INSERT INTO bookings (
+                booking_reference, user_id, show_id,
+                total_amount, ticket_amount, food_amount, tax_amount, status
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, 'Confirmed')
+        """, (
+            booking_reference,
+            session["user_id"],
+            show_id,
+            totals["total"],
+            totals["ticket_total"],
+            totals["priced_food"]["food_subtotal"],
+            totals["priced_food"]["food_tax"],
+        ))
         booking_id = cur.lastrowid
 
         cur.executemany(
             "INSERT INTO booking_seats (booking_id, show_id, seat_id, price, allocation_status) VALUES (%s,%s,%s,%s,'Booked')",
-            [(booking_id, show_id, sid, price) for sid, price in seat_prices],
+            [(booking_id, show_id, sid, price) for sid, price in totals["seat_prices"]],
         )
         cur.executemany(
             "INSERT INTO seat_allocations (show_id, seat_id, booking_id) VALUES (%s,%s,%s)",
-            [(show_id, sid, booking_id) for sid, _ in seat_prices],
+            [(show_id, sid, booking_id) for sid, _ in totals["seat_prices"]],
+        )
+        create_food_order_for_booking(
+            cur,
+            booking_id,
+            session["user_id"],
+            totals["show"]["theatre_id"],
+            show_id,
+            totals["priced_food"],
         )
 
         conn.commit()
         confirmed_booking_id = booking_id
         confirmed_ref = booking_reference
 
-    except (ValueError, IntegrityError) as exc:
+    except (PaymentError, ValueError, IntegrityError) as exc:
         conn.rollback()
         flash(str(exc) if str(exc) else "Those seats are no longer available.", "danger")
         return redirect(url_for("seat_selection", show_id=show_id))
@@ -697,7 +768,7 @@ def book():
         notify_inapp_booking_confirmed(confirmed_booking_id)
         notify_booking_confirmed(confirmed_booking_id, app.secret_key)
         flash(f"Booking confirmed! E-Ticket Reference: {confirmed_ref}", "success")
-        return redirect(url_for("my_bookings", highlight=confirmed_ref))
+        return redirect(url_for("my_bookings", highlight=confirmed_ref, celebrate="1"))
     return redirect(url_for("my_bookings"))
 
 
@@ -714,8 +785,16 @@ def api_create_order():
         seat_ids = [int(sid) for sid in raw_seats]
     except (TypeError, ValueError):
         return jsonify(error="Invalid seat selection."), 400
+    skip_food = bool(payload.get("skip_food"))
+    food_items = payload.get("food_items") or []
     try:
-        order = create_razorpay_order_for_show(session["user_id"], show_id, seat_ids)
+        order = create_razorpay_order_for_show(
+            session["user_id"],
+            show_id,
+            seat_ids,
+            food_items=food_items,
+            skip_food=skip_food,
+        )
         return jsonify(order), 200
     except PaymentError as exc:
         return jsonify(error=str(exc)), exc.status_code
@@ -768,7 +847,7 @@ def api_verify_payment():
     return jsonify(
         success=True,
         booking_reference=res["booking_reference"],
-        redirect_url=url_for("my_bookings", highlight=res["booking_reference"]),
+        redirect_url=url_for("my_bookings", highlight=res["booking_reference"], celebrate="1"),
     ), 200
 
 
@@ -791,12 +870,14 @@ def api_payment_failed():
 @login_required
 def my_bookings():
     highlight_ref = request.args.get("highlight", "").strip()
+    celebrate = request.args.get("celebrate", "") == "1"
     cfg = get_settings()
     cutoff_minutes = int(cfg.get("cancel_cutoff_minutes", "30") or "30")
 
     bookings = query_all("""
         SELECT
-            b.booking_id, b.booking_reference, b.total_amount, b.status, b.booked_at, b.cancelled_at,
+            b.booking_id, b.booking_reference, b.total_amount, b.ticket_amount,
+            b.food_amount, b.tax_amount, b.status, b.booked_at, b.cancelled_at,
             m.movie_id, m.title, m.poster_url, m.certificate,
             sh.show_id, sh.start_time, sh.format, sh.language,
             th.name AS theatre_name, th.location, sc.screen_name,
@@ -815,23 +896,30 @@ def my_bookings():
         LEFT JOIN seats s ON s.seat_id = bs.seat_id
         WHERE b.user_id = %s
         GROUP BY
-            b.booking_id, b.booking_reference, b.total_amount, b.status, b.booked_at, b.cancelled_at,
+            b.booking_id, b.booking_reference, b.total_amount, b.ticket_amount,
+            b.food_amount, b.tax_amount, b.status, b.booked_at, b.cancelled_at,
             m.movie_id, m.title, m.poster_url, m.certificate, sh.show_id, sh.start_time,
             sh.format, sh.language, th.name, th.location, sc.screen_name
         ORDER BY b.booked_at DESC
     """, (session["user_id"],))
 
+    food_map = fetch_food_orders_for_bookings([b["booking_id"] for b in bookings])
+
     now = datetime.now()
     cutoff_delta = timedelta(minutes=cutoff_minutes)
 
     upcoming, completed, cancelled = [], [], []
+    celebrate_booking = None
     for b in bookings:
+        b["food_order"] = food_map.get(b["booking_id"])
         sig = ticket_hmac_signature(b["booking_reference"], b["show_id"], app.secret_key)
         b["qr_payload"] = f"CINEBOOK|{b['booking_reference']}|{b['show_id']}|{sig}"
         b["can_cancel"] = (
             b["status"] == "Confirmed"
             and b["start_time"] > (now + cutoff_delta)
         )
+        if celebrate and highlight_ref and b["booking_reference"] == highlight_ref and b["status"] == "Confirmed":
+            celebrate_booking = b
         if b["status"] == "Cancelled":
             cancelled.append(b)
         elif b["start_time"] >= now:
@@ -846,6 +934,7 @@ def my_bookings():
         completed=completed,
         cancelled=cancelled,
         highlight_ref=highlight_ref,
+        celebrate_booking=celebrate_booking,
         cutoff_minutes=cutoff_minutes,
     )
 
@@ -884,6 +973,10 @@ def cancel(booking_id):
             (booking_id,),
         )
         cur.execute("DELETE FROM seat_allocations WHERE booking_id = %s", (booking_id,))
+        cur.execute(
+            "UPDATE food_orders SET status = 'Cancelled' WHERE booking_id = %s AND status != 'Collected'",
+            (booking_id,),
+        )
 
         conn.commit()
         cancelled_ok = True

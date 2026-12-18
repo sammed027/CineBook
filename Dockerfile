@@ -17,7 +17,7 @@ COPY . .
 # Prepare writable upload directory and dedicated non-root runtime user
 RUN chmod +x /app/docker-entrypoint.sh \
  && useradd --create-home --shell /usr/sbin/nologin cinebook \
- && mkdir -p /app/static/uploads/posters \
+ && mkdir -p /app/static/uploads/posters /app/static/uploads/food \
  && chown -R cinebook:cinebook /app/static/uploads /app/docker-entrypoint.sh
 
 EXPOSE 5050

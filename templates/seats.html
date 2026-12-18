@@ -23,16 +23,8 @@
   </div>
 </header>
 
-<form method="POST" action="{{ url_for('book') }}" id="booking-form"
-      data-fee-pct="{{ fee_pct }}"
-      data-payment-mode="{{ payment_cfg.mode }}"
-      data-razorpay-key="{{ payment_cfg.key_id }}"
-      data-user-name="{{ current_user or '' }}"
-      data-user-email="{{ current_email or '' }}"
-      data-movie-title="{{ show.title }}"
-      data-lock-submit>
-  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <input type="hidden" name="show_id" value="{{ show.show_id }}">
+<form method="GET" action="{{ url_for('food_selection', show_id=show.show_id) }}" id="booking-form"
+      data-fee-pct="{{ fee_pct }}">
 
   <div class="seat-page-grid">
     <section class="auditorium-card" aria-label="Cinema auditorium seat map">
@@ -124,8 +116,8 @@
 
       <div class="summary-cta">
         {% if current_user %}
-          <button type="button" id="open-checkout-modal" class="btn btn-primary btn-full" disabled>
-            Continue to Checkout
+          <button type="submit" id="open-checkout-modal" class="btn btn-primary btn-full" disabled>
+            Continue Booking →
           </button>
         {% else %}
           <a href="{{ url_for('login', next=request.full_path) }}" class="btn btn-primary btn-full">
@@ -135,7 +127,7 @@
       </div>
 
       <p class="summary-footnote">
-        Seats are verified and locked via MySQL InnoDB row transactions upon confirmation. Max 10 seats per booking.
+        Next step: Add optional theatre snacks or proceed directly to ticket checkout. Max 10 seats per booking.
       </p>
     </aside>
   </div>
@@ -147,60 +139,12 @@
       <strong id="mobile-total-price" class="mono">₹0.00</strong>
     </div>
     {% if current_user %}
-      <button type="button" id="mobile-checkout-btn" class="btn btn-primary btn-sm" disabled>
-        Continue →
+      <button type="submit" id="mobile-checkout-btn" class="btn btn-primary btn-sm" disabled>
+        Continue Booking →
       </button>
     {% else %}
       <a href="{{ url_for('login', next=request.full_path) }}" class="btn btn-primary btn-sm">Sign in →</a>
     {% endif %}
   </div>
-
-  <!-- Simulated Payment & Confirmation Modal -->
-  <div class="modal-backdrop" id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-modal-title">
-    <div class="modal-box">
-      <div class="modal-kicker">
-        {% if payment_cfg.razorpay_enabled %}
-          Razorpay {{ "Test Mode" if payment_cfg.is_test_mode else "Secure Checkout" }}
-        {% else %}
-          Simulated Demo Checkout
-        {% endif %}
-      </div>
-      <h3 id="checkout-modal-title" class="modal-title">
-        {{ "Review & Pay" if payment_cfg.razorpay_enabled else "Confirm Booking" }}
-      </h3>
-      <p class="muted modal-sub">
-        {% if payment_cfg.razorpay_enabled %}
-          Complete checkout via Razorpay{{ " Test Mode (no real money charged)" if payment_cfg.is_test_mode else "" }}. Seats are locked only after server-side signature verification.
-        {% else %}
-          No real payment is processed. Selected seats will be locked atomically in the database.
-        {% endif %}
-      </p>
-
-      <div class="modal-details">
-        <div class="summary-line"><span>Movie</span><strong class="summary-strong">{{ show.title }}</strong></div>
-        <div class="summary-line"><span>Theatre</span><span>{{ show.theatre_name }} · {{ show.screen_name }}</span></div>
-        <div class="summary-line"><span>Showtime</span><span>{{ show.start_time.strftime('%a, %d %b · %I:%M %p') }}</span></div>
-        <div class="summary-line"><span>Seats</span><strong id="modal-seats" class="summary-strong mono">—</strong></div>
-        <div class="summary-line"><span>Convenience Fee</span><span id="modal-fee" class="mono">₹0.00</span></div>
-        <div class="summary-total">
-          <span>Total Amount</span>
-          <span id="modal-total" class="total-amount mono">₹0.00</span>
-        </div>
-      </div>
-
-      <div id="checkout-error" class="checkout-error" role="alert" style="display:none"></div>
-      <div class="two-col">
-        <button type="button" class="btn btn-secondary" data-close-modal>Go Back</button>
-        {% if payment_cfg.razorpay_enabled %}
-          <button type="button" class="btn btn-primary" id="razorpay-pay-btn">Proceed to Pay</button>
-        {% else %}
-          <button type="submit" class="btn btn-primary">Confirm Booking</button>
-        {% endif %}
-      </div>
-    </div>
-  </div>
 </form>
-{% if payment_cfg.razorpay_enabled %}
-  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
-{% endif %}
 {% endblock %}

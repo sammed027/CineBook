@@ -123,6 +123,11 @@ async function openBookingDetail(bookingId) {
     <div class="summary-total"><span>Total Amount</span><span class="num-val">${escHtml(d.total_amount)}</span></div>
     <div class="form-section-title">Seat Breakdown</div>
     ${(d.seats || []).map(s => `<div class="summary-line"><span>${escHtml(s.label)} (${escHtml(s.type)}) · ${escHtml(s.status)}</span><span class="num-val">${escHtml(s.price)}</span></div>`).join("")}
+    ${d.food_order ? `
+      <div class="form-section-title">Theatre Counter Snacks (${escHtml(d.food_order.reference)} · ${escHtml(d.food_order.status)})</div>
+      ${(d.food_order.items || []).map(fi => `<div class="summary-line"><span>${escHtml(fi.name)}${fi.size !== "Regular" ? ` (${escHtml(fi.size)})` : ""} × ${escHtml(fi.qty)}</span><span class="num-val">${escHtml(fi.total)}</span></div>`).join("")}
+      <div class="summary-line"><span>Food Subtotal / Taxes</span><span class="num-val">${escHtml(d.food_order.subtotal)} + ${escHtml(d.food_order.tax)}</span></div>
+    ` : ""}
   `;
 }
 </script>

@@ -78,15 +78,15 @@ def _is_valid_image_bytes(header):
     return False
 
 
-def save_uploaded_poster(file_storage, upload_root):
-    """Validate and save an uploaded movie poster, returning its /static/... URL or None."""
+def save_uploaded_image(file_storage, upload_root, url_prefix="/static/uploads/posters"):
+    """Validate magic bytes and persist an uploaded image, returning its /static/... URL or None."""
     if not file_storage or not file_storage.filename:
         return None
 
     clean_name = secure_filename(file_storage.filename)
     _, ext = os.path.splitext(clean_name.lower())
     if ext not in ALLOWED_POSTER_EXTS:
-        raise ValueError("Poster image must be JPG, JPEG, PNG, or WEBP.")
+        raise ValueError("Uploaded image must be JPG, JPEG, PNG, or WEBP.")
 
     header = file_storage.stream.read(16)
     file_storage.stream.seek(0)
@@ -97,4 +97,10 @@ def save_uploaded_poster(file_storage, upload_root):
     unique_name = f"{uuid.uuid4().hex[:12]}{ext}"
     dest = os.path.join(upload_root, unique_name)
     file_storage.save(dest)
-    return f"/static/uploads/posters/{unique_name}"
+    prefix = url_prefix.rstrip("/")
+    return f"{prefix}/{unique_name}"
+
+
+def save_uploaded_poster(file_storage, upload_root):
+    """Validate and save an uploaded movie poster, returning its /static/... URL or None."""
+    return save_uploaded_image(file_storage, upload_root, "/static/uploads/posters")

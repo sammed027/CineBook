@@ -27,16 +27,21 @@
     </div>
 
     <div class="form-section-title">Booking & Cancellation Rules</div>
-    <div class="two-col">
+    <div class="three-col">
       <div class="form-group">
         <label for="cfg-fee">Convenience Fee (%)</label>
         <input class="form-control" id="cfg-fee" name="convenience_fee_pct" type="number" min="0" max="25" value="{{ settings.convenience_fee_pct }}">
-        <span class="form-hint">Applied at checkout (0–25%).</span>
+        <span class="form-hint">Ticket checkout fee (0–25%).</span>
       </div>
       <div class="form-group">
-        <label for="cfg-cutoff">Cancellation Cutoff (mins)</label>
+        <label for="cfg-ftax">F&amp;B Tax (%)</label>
+        <input class="form-control" id="cfg-ftax" name="food_tax_pct" type="number" min="0" max="28" value="{{ settings.food_tax_pct or 5 }}">
+        <span class="form-hint">Snacks GST tax (0–28%).</span>
+      </div>
+      <div class="form-group">
+        <label for="cfg-cutoff">Cancel Cutoff (mins)</label>
         <input class="form-control" id="cfg-cutoff" name="cancel_cutoff_minutes" type="number" min="0" max="360" value="{{ settings.cancel_cutoff_minutes }}">
-        <span class="form-hint">Minutes before showtime customers can cancel.</span>
+        <span class="form-hint">Minutes before showtime.</span>
       </div>
     </div>
     <div class="form-group">

@@ -28,8 +28,9 @@ from db import (
     query_one,
     validate_password_strength,
 )
-from security import admin_required, save_uploaded_poster
+from security import admin_required, save_uploaded_image, save_uploaded_poster
 from email_service import notify_booking_cancelled
+from food_service import FOOD_CATEGORIES, FOOD_ORDER_STATUSES, fetch_food_orders_for_bookings
 from notification_service import notify_inapp_booking_cancelled
 
 admin_bp = Blueprint("admin_bp", __name__, url_prefix="/admin")
@@ -956,6 +957,9 @@ def booking_detail_json(booking_id):
         ORDER BY s.row_label, s.seat_number
     """, (booking_id,))
 
+    food_map = fetch_food_orders_for_bookings([booking_id])
+    fo = food_map.get(booking_id)
+
     return jsonify({
         "booking_reference": row["booking_reference"],
         "status": row["status"],
@@ -970,6 +974,21 @@ def booking_detail_json(booking_id):
             {"label": s["label"], "type": s["seat_type"], "price": f"₹{float(s['price']):.2f}", "status": s["allocation_status"]}
             for s in seats
         ],
+        "food_order": {
+            "reference": fo["food_order_reference"],
+            "status": fo["status"],
+            "subtotal": f"₹{float(fo['total_food_amount']):.2f}",
+            "tax": f"₹{float(fo['food_tax_amount']):.2f}",
+            "items": [
+                {
+                    "name": fi["item_name"],
+                    "size": fi["selected_size"],
+                    "qty": fi["quantity"],
+                    "total": f"₹{float(fi['line_total']):.2f}",
+                }
+                for fi in fo["items"]
+            ],
+        } if fo else None,
     })
 
 
@@ -988,6 +1007,7 @@ def admin_cancel_booking(booking_id):
         cur.execute("UPDATE bookings SET status = 'Cancelled', cancelled_at = NOW() WHERE booking_id = %s", (booking_id,))
         cur.execute("UPDATE booking_seats SET allocation_status = 'Released' WHERE booking_id = %s AND allocation_status IN ('Held', 'Booked')", (booking_id,))
         cur.execute("DELETE FROM seat_allocations WHERE booking_id = %s", (booking_id,))
+        cur.execute("UPDATE food_orders SET status = 'Cancelled' WHERE booking_id = %s AND status != 'Collected'", (booking_id,))
         conn.commit()
         cancelled_ok = True
         flash(f'Booking {b["booking_reference"]} cancelled and seats released.', "info")
@@ -1290,6 +1310,7 @@ def settings():
                 site_name = request.form.get("site_name", "CineBook").strip() or "CineBook"
                 default_city = request.form.get("default_city", "Hubballi").strip() or "Hubballi"
                 fee_pct = max(0, min(25, request.form.get("convenience_fee_pct", 0, type=int)))
+                food_tax_pct = max(0, min(28, request.form.get("food_tax_pct", 5, type=int)))
                 cutoff = max(0, min(360, request.form.get("cancel_cutoff_minutes", 30, type=int)))
                 support_email = request.form.get("support_email", "support@cinebook.in").strip()
 
@@ -1297,6 +1318,7 @@ def settings():
                     ("site_name", site_name),
                     ("default_city", default_city),
                     ("convenience_fee_pct", str(fee_pct)),
+                    ("food_tax_pct", str(food_tax_pct)),
                     ("cancel_cutoff_minutes", str(cutoff)),
                     ("support_email", support_email),
                 ]
@@ -1349,3 +1371,273 @@ def settings():
         settings=get_settings(force_refresh=True),
         admin_user=admin_user,
     )
+
+
+# =========================================================
+# I. FOOD & BEVERAGE MENU & ORDERS MANAGEMENT
+# =========================================================
+
+def _extract_food_form(existing_image=""):
+    name = request.form.get("name", "").strip()
+    category = request.form.get("category", "Popcorn").strip()
+    if category not in FOOD_CATEGORIES:
+        category = "Other Snacks"
+    description = request.form.get("description", "").strip()
+    has_sizes = 1 if request.form.get("has_sizes") else 0
+    is_veg = 1 if str(request.form.get("is_veg", "1")).strip() == "1" else 0
+    is_active = 1 if str(request.form.get("is_active", "1")).strip() == "1" else 0
+    display_order = max(1, min(999, request.form.get("display_order", 10, type=int) or 10))
+
+    price_default = request.form.get("price_default", type=float)
+    price_small = request.form.get("price_small", type=float)
+    price_medium = request.form.get("price_medium", type=float)
+    price_large = request.form.get("price_large", type=float)
+
+    if not name:
+        raise ValueError("Food item name is required.")
+
+    if has_sizes:
+        if price_small is None and price_medium is None and price_large is None:
+            raise ValueError("Enter at least one size price (Small, Medium, or Large).")
+        for val in (price_small, price_medium, price_large):
+            if val is not None and val <= 0:
+                raise ValueError("All size prices must be greater than zero.")
+        price_default = price_medium or price_small or price_large
+    else:
+        if price_default is None or price_default <= 0:
+            raise ValueError("A positive price is required.")
+        price_small = None
+        price_medium = None
+        price_large = None
+
+    image_url = request.form.get("image_url", "").strip() or existing_image or "/static/food/classic-popcorn.jpg"
+    uploaded = request.files.get("image_file")
+    if uploaded and uploaded.filename:
+        upload_dir = os.path.join(current_app.static_folder, "uploads", "food")
+        image_url = save_uploaded_image(uploaded, upload_dir, "/static/uploads/food")
+
+    return {
+        "name": name,
+        "category": category,
+        "description": description or f"Freshly prepared {name} served at the theatre counter.",
+        "image_url": image_url,
+        "has_sizes": has_sizes,
+        "price_default": round(float(price_default), 2),
+        "price_small": round(float(price_small), 2) if price_small is not None else None,
+        "price_medium": round(float(price_medium), 2) if price_medium is not None else None,
+        "price_large": round(float(price_large), 2) if price_large is not None else None,
+        "is_veg": is_veg,
+        "is_active": is_active,
+        "display_order": display_order,
+    }
+
+
+@admin_bp.route("/food")
+@admin_required
+def food_management():
+    tab = request.args.get("tab", "menu").strip()
+    q = request.args.get("q", "").strip()
+    cat_filter = request.args.get("cat", "").strip()
+    ostatus = request.args.get("ostatus", "").strip()
+
+    menu_where, menu_params = [], []
+    if q and tab == "menu":
+        menu_where.append("(name LIKE %s OR description LIKE %s)")
+        like = f"%{q}%"
+        menu_params.extend([like, like])
+    if cat_filter in FOOD_CATEGORIES:
+        menu_where.append("category = %s")
+        menu_params.append(cat_filter)
+    m_sql = ("WHERE " + " AND ".join(menu_where)) if menu_where else ""
+    menu_items = query_all(f"""
+        SELECT * FROM food_items
+        {m_sql}
+        ORDER BY FIELD(category, 'Popcorn', 'Cold Drinks', 'Vegetarian Snacks', 'Other Snacks', 'Combo Offers'),
+                 display_order ASC, food_item_id ASC
+    """, tuple(menu_params))
+
+    ord_where, ord_params = [], []
+    if q and tab == "orders":
+        ord_where.append("(fo.food_order_reference LIKE %s OR b.booking_reference LIKE %s OR u.name LIKE %s)")
+        like = f"%{q}%"
+        ord_params.extend([like, like, like])
+    if ostatus in FOOD_ORDER_STATUSES:
+        ord_where.append("fo.status = %s")
+        ord_params.append(ostatus)
+    o_sql = ("WHERE " + " AND ".join(ord_where)) if ord_where else ""
+
+    food_orders = query_all(f"""
+        SELECT
+            fo.*,
+            b.booking_reference, b.status AS booking_status,
+            u.name AS customer_name, u.email AS customer_email,
+            th.name AS theatre_name, m.title AS movie_title, sh.start_time
+        FROM food_orders fo
+        JOIN bookings b ON b.booking_id = fo.booking_id
+        JOIN users u ON u.user_id = fo.user_id
+        JOIN theatres th ON th.theatre_id = fo.theatre_id
+        JOIN shows sh ON sh.show_id = fo.show_id
+        JOIN movies m ON m.movie_id = sh.movie_id
+        {o_sql}
+        ORDER BY fo.created_at DESC
+        LIMIT 80
+    """, tuple(ord_params))
+
+    items_by_order = {}
+    if food_orders:
+        oids = [o["food_order_id"] for o in food_orders]
+        ph = ",".join(["%s"] * len(oids))
+        for ln in query_all(
+            f"SELECT * FROM food_order_items WHERE food_order_id IN ({ph}) ORDER BY food_order_item_id",
+            tuple(oids),
+        ):
+            items_by_order.setdefault(ln["food_order_id"], []).append(ln)
+    for o in food_orders:
+        o["items"] = items_by_order.get(o["food_order_id"], [])
+
+    stats = query_one("""
+        SELECT
+            (SELECT COUNT(*) FROM food_items WHERE is_active = 1) AS active_items,
+            (SELECT COUNT(*) FROM food_orders WHERE status != 'Cancelled') AS total_orders,
+            (SELECT COUNT(*) FROM food_orders WHERE status IN ('Pending', 'Preparing', 'Ready for Pickup')) AS open_orders,
+            (SELECT COALESCE(SUM(total_food_amount + food_tax_amount), 0) FROM food_orders WHERE status != 'Cancelled') AS food_revenue
+    """)
+
+    return render_template(
+        "admin/food.html",
+        active_nav="food",
+        tab=tab if tab in ("menu", "orders") else "menu",
+        q=q,
+        cat_filter=cat_filter,
+        ostatus=ostatus,
+        categories=FOOD_CATEGORIES,
+        order_statuses=FOOD_ORDER_STATUSES,
+        menu_items=menu_items,
+        food_orders=food_orders,
+        stats=stats,
+    )
+
+
+@admin_bp.route("/food/add", methods=["POST"])
+@admin_required
+def add_food_item():
+    try:
+        data = _extract_food_form()
+        conn = get_db()
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO food_items (
+                    name, category, description, image_url, has_sizes,
+                    price_default, price_small, price_medium, price_large,
+                    is_veg, is_active, display_order
+                )
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            """, (
+                data["name"], data["category"], data["description"], data["image_url"],
+                data["has_sizes"], data["price_default"], data["price_small"],
+                data["price_medium"], data["price_large"], data["is_veg"],
+                data["is_active"], data["display_order"],
+            ))
+            conn.commit()
+            flash(f'Food item "{data["name"]}" added to menu.', "success")
+        finally:
+            conn.close()
+    except (ValueError, Error) as exc:
+        flash(str(exc) if isinstance(exc, ValueError) else "Could not add food item (check duplicate name in category).", "danger")
+    return redirect(url_for("admin_bp.food_management", tab="menu"))
+
+
+@admin_bp.route("/food/<int:food_item_id>/edit", methods=["POST"])
+@admin_required
+def edit_food_item(food_item_id):
+    existing = query_one("SELECT * FROM food_items WHERE food_item_id = %s", (food_item_id,))
+    if not existing:
+        flash("Food item not found.", "danger")
+        return redirect(url_for("admin_bp.food_management"))
+    try:
+        data = _extract_food_form(existing_image=existing["image_url"])
+        conn = get_db()
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                UPDATE food_items
+                SET name=%s, category=%s, description=%s, image_url=%s, has_sizes=%s,
+                    price_default=%s, price_small=%s, price_medium=%s, price_large=%s,
+                    is_veg=%s, is_active=%s, display_order=%s
+                WHERE food_item_id=%s
+            """, (
+                data["name"], data["category"], data["description"], data["image_url"],
+                data["has_sizes"], data["price_default"], data["price_small"],
+                data["price_medium"], data["price_large"], data["is_veg"],
+                data["is_active"], data["display_order"], food_item_id,
+            ))
+            conn.commit()
+            flash(f'Updated "{data["name"]}".', "success")
+        finally:
+            conn.close()
+    except (ValueError, Error) as exc:
+        flash(str(exc) if isinstance(exc, ValueError) else "Could not update food item.", "danger")
+    return redirect(url_for("admin_bp.food_management", tab="menu"))
+
+
+@admin_bp.route("/food/<int:food_item_id>/toggle", methods=["POST"])
+@admin_required
+def toggle_food_item(food_item_id):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE food_items SET is_active = IF(is_active = 1, 0, 1) WHERE food_item_id = %s", (food_item_id,))
+        conn.commit()
+        flash("Food item visibility updated.", "success")
+    except Error:
+        conn.rollback()
+        flash("Could not update item status.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("admin_bp.food_management", tab="menu"))
+
+
+@admin_bp.route("/food/<int:food_item_id>/delete", methods=["POST"])
+@admin_required
+def delete_food_item(food_item_id):
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT COUNT(*) FROM food_order_items WHERE food_item_id = %s", (food_item_id,))
+        used = cur.fetchone()[0] > 0
+        if used:
+            cur.execute("UPDATE food_items SET is_active = 0 WHERE food_item_id = %s", (food_item_id,))
+            conn.commit()
+            flash("Item has existing customer orders — disabled from customer menu instead of deleting history.", "info")
+        else:
+            cur.execute("DELETE FROM food_items WHERE food_item_id = %s", (food_item_id,))
+            conn.commit()
+            flash("Food item deleted cleanly.", "success")
+    except Error:
+        conn.rollback()
+        flash("Could not remove food item.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("admin_bp.food_management", tab="menu"))
+
+
+@admin_bp.route("/food/orders/<int:food_order_id>/status", methods=["POST"])
+@admin_required
+def update_food_order_status(food_order_id):
+    new_status = request.form.get("status", "").strip()
+    if new_status not in FOOD_ORDER_STATUSES:
+        flash("Invalid food order status.", "danger")
+        return redirect(url_for("admin_bp.food_management", tab="orders"))
+    conn = get_db()
+    try:
+        cur = conn.cursor()
+        cur.execute("UPDATE food_orders SET status = %s WHERE food_order_id = %s", (new_status, food_order_id))
+        conn.commit()
+        flash(f'Food order updated to "{new_status}".', "success")
+    except Error:
+        conn.rollback()
+        flash("Could not update food order status.", "danger")
+    finally:
+        conn.close()
+    return redirect(url_for("admin_bp.food_management", tab="orders"))
