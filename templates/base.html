@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}{{ app_settings.site_name }} — Movie Tickets & Seat Booking{% endblock %}</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" type="image/x-icon">
@@ -12,94 +12,115 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/customer.css') }}">
 </head>
-<body>
-  <nav class="nav">
-    <div class="nav-left">
-      <a class="brand" href="{{ url_for('index') }}">
-        <span class="brand-mark"><i data-lucide="clapperboard" class="icon-md"></i></span>
-        <span>{{ app_settings.site_name[:4] }}<em>{{ app_settings.site_name[4:] }}</em></span>
-      </a>
-      <span class="city-pill"><i class="city-dot"></i> {{ app_settings.default_city }}</span>
-    </div>
+<body class="{% block body_class %}{% endblock %}">
+  <div class="ambient-cinema-bg" aria-hidden="true"></div>
 
-    <form class="nav-search" action="{{ url_for('index') }}" method="GET">
-      <i data-lucide="search" class="icon-sm search-ico"></i>
-      <input type="search" name="q" value="{{ search_q|default('') }}" placeholder="Search movies, actors, directors, genres...">
-    </form>
+  <header class="nav-shell">
+    <nav class="nav glass-bar" aria-label="Main navigation">
+      <div class="nav-left">
+        <a class="brand" href="{{ url_for('index') }}">
+          <span class="brand-mark"><i data-lucide="clapperboard" class="icon-md"></i></span>
+          <span>{{ app_settings.site_name[:4] }}<em>{{ app_settings.site_name[4:] }}</em></span>
+        </a>
+        <span class="city-pill"><i class="city-dot"></i> {{ app_settings.default_city }}</span>
+      </div>
 
-    <div class="nav-links">
-      <a class="nav-link {% if request.endpoint == 'index' %}active{% endif %}" href="{{ url_for('index') }}">
-        <i data-lucide="film" class="icon-sm"></i><span class="hide-xs">Movies</span>
-      </a>
-      {% if current_user %}
-        <a class="nav-link {% if request.endpoint == 'my_bookings' %}active{% endif %}" href="{{ url_for('my_bookings') }}">
-          <i data-lucide="ticket" class="icon-sm"></i><span class="hide-xs">My Tickets</span>
+      <form class="nav-search" action="{{ url_for('index') }}#movies" method="GET">
+        <i data-lucide="search" class="icon-sm search-ico"></i>
+        <input type="search" name="q" value="{{ search_q|default('') }}" placeholder="Search films, directors, genres..." aria-label="Search movies">
+      </form>
+
+      <div class="nav-links">
+        <a class="nav-link nav-link-desk {% if request.endpoint == 'index' %}active{% endif %}" href="{{ url_for('index') }}">
+          <i data-lucide="film" class="icon-sm"></i><span class="hide-xs">Movies</span>
         </a>
-        <a class="nav-link {% if request.endpoint == 'memories' %}active{% endif %}" href="{{ url_for('memories') }}">
-          <i data-lucide="award" class="icon-sm"></i><span class="hide-xs">Memories</span>
-        </a>
-        <a class="nav-link {% if request.endpoint == 'profile' %}active{% endif %}" href="{{ url_for('profile') }}">
-          <i data-lucide="user" class="icon-sm"></i><span class="hide-xs">Profile</span>
-        </a>
-        <div class="notif-wrap" id="notif-wrap">
-          <button
-            type="button"
-            class="notif-btn {% if request.endpoint == 'notifications_page' %}active{% endif %}"
-            id="notif-toggle"
-            aria-label="Notifications{% if notif_unread_count %} ({{ notif_unread_count }} unread){% endif %}"
-            aria-expanded="false"
-            aria-controls="notif-dropdown"
-          >
-            <i data-lucide="bell" class="icon-sm"></i>
-            <span class="notif-badge {% if not notif_unread_count %}hidden{% endif %}" id="notif-badge">{{ notif_unread_count if notif_unread_count < 100 else '99+' }}</span>
+        {% if current_user %}
+          <a class="nav-link nav-link-desk {% if request.endpoint == 'my_bookings' %}active{% endif %}" href="{{ url_for('my_bookings') }}">
+            <i data-lucide="ticket" class="icon-sm"></i><span class="hide-xs">My Tickets</span>
+          </a>
+          <a class="nav-link nav-link-desk {% if request.endpoint == 'memories' %}active{% endif %}" href="{{ url_for('memories') }}">
+            <i data-lucide="award" class="icon-sm"></i><span class="hide-xs">Memories</span>
+          </a>
+          <a class="nav-link nav-link-desk {% if request.endpoint == 'profile' %}active{% endif %}" href="{{ url_for('profile') }}">
+            <i data-lucide="user" class="icon-sm"></i><span class="hide-xs">Profile</span>
+          </a>
+
+          <button type="button" class="nav-icon-btn mobile-search-trigger" id="mobile-search-toggle" aria-label="Search movies" aria-expanded="false" aria-controls="mobile-search-sheet">
+            <i data-lucide="search" class="icon-sm"></i>
           </button>
 
-          <div class="notif-dropdown" id="notif-dropdown" role="region" aria-label="Recent notifications">
-            <div class="notif-drop-head">
-              <strong>Notifications</strong>
-              {% if notif_unread_count > 0 %}
-              <button type="button" class="notif-readall-btn" id="notif-drop-readall">Mark all read</button>
-              {% endif %}
+          <div class="notif-wrap" id="notif-wrap">
+            <button
+              type="button"
+              class="notif-btn {% if request.endpoint == 'notifications_page' %}active{% endif %}"
+              id="notif-toggle"
+              aria-label="Notifications{% if notif_unread_count %} ({{ notif_unread_count }} unread){% endif %}"
+              aria-expanded="false"
+              aria-controls="notif-dropdown"
+            >
+              <i data-lucide="bell" class="icon-sm"></i>
+              <span class="notif-badge {% if not notif_unread_count %}hidden{% endif %}" id="notif-badge">{{ notif_unread_count if notif_unread_count < 100 else '99+' }}</span>
+            </button>
+
+            <div class="notif-dropdown glass-popover" id="notif-dropdown" role="region" aria-label="Recent notifications">
+              <div class="notif-drop-head">
+                <strong>Notifications</strong>
+                {% if notif_unread_count > 0 %}
+                <button type="button" class="notif-readall-btn" id="notif-drop-readall">Mark all read</button>
+                {% endif %}
+              </div>
+              <div class="notif-drop-list">
+                {% for n in notif_preview %}
+                  {% set target_url = url_for('my_bookings', highlight=n.booking_reference) if n.booking_reference else (url_for('profile') if n.notification_type == 'account_update' else url_for('notifications_page')) %}
+                  <a
+                    href="{{ target_url }}"
+                    class="notif-drop-item {% if not n.is_read %}is-unread{% endif %}"
+                    data-notif-id="{{ n.id }}"
+                    data-unread="{{ '0' if n.is_read else '1' }}"
+                  >
+                    <div class="notif-drop-title">
+                      {% if not n.is_read %}<span class="notif-dot" aria-hidden="true"></span>{% endif %}
+                      <span>{{ n.title }}</span>
+                    </div>
+                    <p class="notif-drop-msg">{{ n.message }}</p>
+                    <span class="notif-drop-time mono">{{ n.created_at.strftime('%d %b · %I:%M %p') }}</span>
+                  </a>
+                {% else %}
+                  <div class="notif-drop-empty muted">No notifications yet.</div>
+                {% endfor %}
+              </div>
+              <a class="notif-drop-foot" href="{{ url_for('notifications_page') }}">View all notifications →</a>
             </div>
-            <div class="notif-drop-list">
-              {% for n in notif_preview %}
-                {% set target_url = url_for('my_bookings', highlight=n.booking_reference) if n.booking_reference else (url_for('profile') if n.notification_type == 'account_update' else url_for('notifications_page')) %}
-                <a
-                  href="{{ target_url }}"
-                  class="notif-drop-item {% if not n.is_read %}is-unread{% endif %}"
-                  data-notif-id="{{ n.id }}"
-                  data-unread="{{ '0' if n.is_read else '1' }}"
-                >
-                  <div class="notif-drop-title">
-                    {% if not n.is_read %}<span class="notif-dot" aria-hidden="true"></span>{% endif %}
-                    <span>{{ n.title }}</span>
-                  </div>
-                  <p class="notif-drop-msg">{{ n.message }}</p>
-                  <span class="notif-drop-time mono">{{ n.created_at.strftime('%d %b · %I:%M %p') }}</span>
-                </a>
-              {% else %}
-                <div class="notif-drop-empty muted">No notifications yet.</div>
-              {% endfor %}
-            </div>
-            <a class="notif-drop-foot" href="{{ url_for('notifications_page') }}">View all notifications →</a>
           </div>
-        </div>
-        {% if current_role == 'admin' %}
-          <a class="nav-link admin-pill" href="{{ url_for('admin_bp.overview') }}">
-            <i data-lucide="shield-check" class="icon-sm"></i><span class="hide-xs">Admin</span>
-          </a>
+
+          {% if current_role == 'admin' %}
+            <a class="nav-link admin-pill" href="{{ url_for('admin_bp.overview') }}">
+              <i data-lucide="shield-check" class="icon-sm"></i><span class="hide-xs">Admin</span>
+            </a>
+          {% endif %}
+          <span class="user-chip">
+            <span class="user-avatar">{{ current_user[0]|upper }}</span>
+            <span class="hide-xs">{{ current_user.split(' ')[0] }}</span>
+          </span>
+          <a class="nav-btn-outline" href="{{ url_for('logout') }}">Sign out</a>
+        {% else %}
+          <button type="button" class="nav-icon-btn mobile-search-trigger" id="mobile-search-toggle" aria-label="Search movies" aria-expanded="false" aria-controls="mobile-search-sheet">
+            <i data-lucide="search" class="icon-sm"></i>
+          </button>
+          <a class="nav-link nav-link-auth" href="{{ url_for('login') }}">Sign in</a>
+          <a class="nav-btn-primary" href="{{ url_for('register') }}">Join {{ app_settings.site_name }}</a>
         {% endif %}
-        <span class="user-chip">
-          <span class="user-avatar">{{ current_user[0]|upper }}</span>
-          <span class="hide-xs">{{ current_user.split(' ')[0] }}</span>
-        </span>
-        <a class="nav-btn-outline" href="{{ url_for('logout') }}">Sign out</a>
-      {% else %}
-        <a class="nav-link" href="{{ url_for('login') }}">Sign in</a>
-        <a class="nav-btn-primary" href="{{ url_for('register') }}">Join {{ app_settings.site_name }}</a>
-      {% endif %}
+      </div>
+    </nav>
+
+    <div class="mobile-search-sheet glass-popover" id="mobile-search-sheet">
+      <form class="mobile-search-form" action="{{ url_for('index') }}#movies" method="GET">
+        <i data-lucide="search" class="icon-sm search-ico"></i>
+        <input type="search" name="q" value="{{ search_q|default('') }}" id="mobile-search-input" placeholder="Search films, actors, directors...">
+        <button type="submit" class="btn btn-primary btn-sm">Go</button>
+      </form>
     </div>
-  </nav>
+  </header>
 
   <main class="container">
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -117,6 +138,42 @@
 
     {% block content %}{% endblock %}
   </main>
+
+  {% if request.endpoint not in ('seat_selection', 'food_selection') %}
+  <nav class="mobile-bottom-dock glass-dock" aria-label="Mobile quick navigation">
+    <a class="dock-item {% if request.endpoint == 'index' %}active{% endif %}" href="{{ url_for('index') }}">
+      <i data-lucide="film" class="dock-ico"></i>
+      <span>Movies</span>
+    </a>
+    {% if current_user %}
+      <a class="dock-item {% if request.endpoint == 'my_bookings' %}active{% endif %}" href="{{ url_for('my_bookings') }}">
+        <i data-lucide="ticket" class="dock-ico"></i>
+        <span>Tickets</span>
+      </a>
+      <a class="dock-item {% if request.endpoint == 'memories' %}active{% endif %}" href="{{ url_for('memories') }}">
+        <i data-lucide="award" class="dock-ico"></i>
+        <span>Memories</span>
+      </a>
+      <a class="dock-item {% if request.endpoint == 'profile' %}active{% endif %}" href="{{ url_for('profile') }}">
+        <i data-lucide="user" class="dock-ico"></i>
+        <span>Profile</span>
+      </a>
+    {% else %}
+      <a class="dock-item" href="#movies" data-dock-search>
+        <i data-lucide="compass" class="dock-ico"></i>
+        <span>Explore</span>
+      </a>
+      <a class="dock-item {% if request.endpoint == 'login' %}active{% endif %}" href="{{ url_for('login') }}">
+        <i data-lucide="log-in" class="dock-ico"></i>
+        <span>Sign in</span>
+      </a>
+      <a class="dock-item {% if request.endpoint == 'register' %}active{% endif %}" href="{{ url_for('register') }}">
+        <i data-lucide="sparkles" class="dock-ico"></i>
+        <span>Join</span>
+      </a>
+    {% endif %}
+  </nav>
+  {% endif %}
 
   <footer>
     {{ app_settings.site_name }} 2.0 · Team 09 Movie Ticket Booking & Seat Allocation System · Support: {{ app_settings.support_email }}

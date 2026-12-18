@@ -1,33 +1,44 @@
 :root {
-  /* Customer Midnight-Navy Surface Scale */
-  --bg-canvas: #091320;
-  --bg-band: #0f1d30;
-  --bg-surface: #15253b;
-  --bg-hover: #1c314d;
+  /* Customer Obsidian & Midnight Liquid-Glass Palette */
+  --bg-canvas: #06090f;
+  --bg-band: #0b111d;
+  --bg-surface: #111a2b;
+  --bg-hover: #18253d;
+
+  /* Liquid Glass Translucent Materials & Specular Rims */
+  --glass-bg: rgba(14, 21, 35, 0.56);
+  --glass-bg-strong: rgba(10, 16, 28, 0.78);
+  --glass-bg-soft: rgba(255, 255, 255, 0.04);
+  --glass-bg-hover: rgba(255, 255, 255, 0.08);
+  --glass-border: rgba(255, 255, 255, 0.11);
+  --glass-border-strong: rgba(255, 255, 255, 0.22);
+  --glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --glass-blur: blur(22px) saturate(165%);
+  --glass-blur-sm: blur(12px) saturate(140%);
 
   /* Customer Borders & Hairlines */
-  --line: rgba(186, 206, 230, 0.14);
-  --line-strong: rgba(186, 206, 230, 0.26);
+  --line: rgba(203, 218, 240, 0.12);
+  --line-strong: rgba(203, 218, 240, 0.24);
 
   /* Customer Typography Colors */
-  --ink-primary: #f4f7fb;
-  --ink-secondary: #a9bcd2;
-  --ink-muted: #7188a3;
+  --ink-primary: #f5f7fc;
+  --ink-secondary: #aebdd2;
+  --ink-muted: #7688a1;
 
   /* Brand & Semantic Accents */
   --coral: #e84a5f;
-  --coral-hover: #d6384d;
-  --coral-tint: rgba(232, 74, 95, 0.14);
-  --gold: #e5a93c;
-  --gold-tint: rgba(229, 169, 60, 0.14);
-  --mint: #1d9a6c;
-  --mint-tint: rgba(29, 154, 108, 0.14);
-  --amber: #d99b26;
-  --amber-tint: rgba(217, 155, 38, 0.14);
-  --sky: #3b82f6;
-  --sky-tint: rgba(59, 130, 246, 0.14);
+  --coral-hover: #d83a50;
+  --coral-tint: rgba(232, 74, 95, 0.15);
+  --gold: #f0c05a;
+  --gold-tint: rgba(240, 192, 90, 0.14);
+  --mint: #22b07d;
+  --mint-tint: rgba(34, 176, 125, 0.14);
+  --amber: #e2a42f;
+  --amber-tint: rgba(226, 164, 47, 0.14);
+  --sky: #4c8ef7;
+  --sky-tint: rgba(76, 142, 247, 0.14);
 
-  /* Admin SaaS Light Workspace Tokens */
+  /* Admin SaaS Light Workspace Tokens (Stage 3 transitions to dark Liquid Glass) */
   --adm-bg: #f5f7fa;
   --adm-surface: #ffffff;
   --adm-surface-alt: #f8fafc;
@@ -37,7 +48,7 @@
   --adm-muted: #5b6b7f;
   --adm-sidebar: #0f1d30;
 
-  /* Legacy Aliases (preserved for gradual migration across page phases) */
+  /* Legacy Aliases (preserved for Stage 2/3 page continuity) */
   --bg: var(--bg-canvas);
   --bg-elevated: var(--bg-band);
   --surface: var(--bg-surface);
@@ -73,15 +84,19 @@
   --sp-12: 48px;
 
   /* Radius Scale */
-  --r-poster: 6px;
-  --r-control: 8px;
-  --r-card: 12px;
+  --r-poster: 10px;
+  --r-control: 11px;
+  --r-card: 18px;
+  --r-sheet: 24px;
   --r-pill: 999px;
 
   /* Shadows & Motion */
-  --shadow-modal: 0 18px 42px rgba(4, 10, 18, 0.45);
-  --shadow-card: 0 4px 14px rgba(15, 29, 48, 0.06);
-  --ease: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow-modal: 0 24px 64px rgba(2, 6, 14, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  --shadow-card: 0 12px 32px rgba(2, 6, 14, 0.36);
+  --shadow-glass: 0 16px 40px rgba(2, 6, 14, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --ease: 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-press: 110ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 *, *::before, *::after {

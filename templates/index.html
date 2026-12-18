@@ -3,34 +3,117 @@
 
 {% block content %}
 {% if featured_movies %}
-{% set hero = featured_movies[0] %}
-<section class="hero-feature">
-  <div class="hero-copy">
-    <div class="hero-kicker">Featured Release</div>
-    <h1>{{ hero.title }}</h1>
-    <p class="hero-meta">
-      {% if hero.rating %}<span><strong class="rating-star">★</strong> {{ '%.1f'|format(hero.rating) }}</span><span aria-hidden="true">·</span>{% endif %}
-      {% if hero.genre %}<span>{{ hero.genre }}</span><span aria-hidden="true">·</span>{% endif %}
-      {% if hero.language %}<span>{{ hero.language }}</span><span aria-hidden="true">·</span>{% endif %}
-      <span>{{ hero.duration_minutes }} min</span>
-    </p>
-    {% if hero.description %}
-      <p class="hero-desc">{{ hero.description }}</p>
-    {% endif %}
-    {% if hero.director %}
-      <p class="hero-credit">Directed by <strong>{{ hero.director }}</strong>{% if hero.cast_summary %} · {{ hero.cast_summary }}{% endif %}</p>
-    {% endif %}
-    <div class="hero-actions">
-      <a class="btn btn-primary" href="{{ url_for('movie_detail', movie_id=hero.movie_id) }}">Book Tickets</a>
-      <a class="btn btn-secondary" href="#movies">Explore Movies</a>
+{% set hero_list = featured_movies[:4] %}
+<section class="cinema-stage" aria-label="Featured Releases">
+  <div class="stage-viewport">
+    {% for hero in hero_list %}
+    <article class="spotlight-slide {% if loop.first %}active{% endif %}" data-slide-idx="{{ loop.index0 }}">
+      {% if hero.poster_url %}
+      <div class="stage-backdrop" aria-hidden="true">
+        <img src="{{ hero.poster_url }}" alt="" loading="{{ 'eager' if loop.first else 'lazy' }}">
+      </div>
+      {% endif %}
+
+      <div class="stage-inner">
+        <div class="stage-copy">
+          <div class="stage-eyebrow-row">
+            <span class="hero-kicker">Featured Release</span>
+            {% if hero.certificate %}<span class="stage-cert mono">{{ hero.certificate }}</span>{% endif %}
+            {% if hero.formats %}<span class="stage-formats">{{ hero.formats }}</span>{% endif %}
+          </div>
+
+          <h1>{{ hero.title }}</h1>
+
+          <p class="hero-meta">
+            {% if hero.rating %}<span class="stage-score"><strong class="rating-star">★</strong> {{ '%.1f'|format(hero.rating) }}</span><span aria-hidden="true">·</span>{% endif %}
+            {% if hero.genre %}<span>{{ hero.genre }}</span><span aria-hidden="true">·</span>{% endif %}
+            {% if hero.language %}<span>{{ hero.language }}</span><span aria-hidden="true">·</span>{% endif %}
+            <span>{{ hero.duration_minutes }} min</span>
+          </p>
+
+          {% if hero.description %}
+            <p class="hero-desc">{{ hero.description }}</p>
+          {% endif %}
+          {% if hero.director %}
+            <p class="hero-credit">Directed by <strong>{{ hero.director }}</strong>{% if hero.cast_summary %} · {{ hero.cast_summary }}{% endif %}</p>
+          {% endif %}
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="{{ url_for('movie_detail', movie_id=hero.movie_id) }}">
+              <i data-lucide="ticket" class="icon-sm"></i> Book Tickets
+            </a>
+            <a class="btn btn-glass" href="#movies">Explore Catalogue</a>
+            {% if hero.min_price %}
+              <span class="stage-price mono">From ₹{{ '%.0f'|format(hero.min_price) }}</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <a class="stage-poster-wrap" href="{{ url_for('movie_detail', movie_id=hero.movie_id) }}" aria-label="{{ hero.title }} details">
+          <div class="stage-poster">
+            {% if hero.poster_url %}
+              <img src="{{ hero.poster_url }}" alt="{{ hero.title }} poster" loading="{{ 'eager' if loop.first else 'lazy' }}" onerror="this.style.display='none'">
+            {% endif %}
+            <div class="poster-fallback">{{ hero.title }}</div>
+            {% if hero.rating %}
+              <span class="poster-rating"><strong class="rating-star">★</strong> {{ '%.1f'|format(hero.rating) }}</span>
+            {% endif %}
+          </div>
+        </a>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+
+  {% if hero_list|length > 1 %}
+  <div class="stage-rail glass-subpanel" role="tablist" aria-label="Switch featured release">
+    {% for hero in hero_list %}
+    <button type="button"
+            class="stage-thumb-btn {% if loop.first %}active{% endif %}"
+            data-slide-to="{{ loop.index0 }}"
+            aria-label="Preview {{ hero.title }}">
+      <span class="stage-thumb-art">
+        {% if hero.poster_url %}
+          <img src="{{ hero.poster_url }}" alt="" loading="lazy">
+        {% endif %}
+      </span>
+      <span class="stage-thumb-meta">
+        <strong>{{ hero.title }}</strong>
+        <span>{{ hero.language or 'English' }}{% if hero.rating %} · ★ {{ '%.1f'|format(hero.rating) }}{% endif %}</span>
+      </span>
+    </button>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if featured_movies and not search_q and not genre_filter and not language_filter and sort_by == 'featured' %}
+<section class="mobile-collections" aria-label="Curated cinema picks" data-reveal>
+  <div class="section-head">
+    <div>
+      <h2>Spotlight Picks</h2>
+      <p class="muted section-sub">Swipe top rated screenings in {{ app_settings.default_city }}</p>
     </div>
   </div>
-  <div class="hero-poster">
-    {% if hero.poster_url %}
-      <img src="{{ hero.poster_url }}" alt="{{ hero.title }} poster" onerror="this.style.display='none'">
-    {% else %}
-      <div class="poster-fallback">{{ hero.title }}</div>
-    {% endif %}
+  <div class="poster-rail">
+    {% for m in movies[:6] %}
+    <a class="rail-card" href="{{ url_for('movie_detail', movie_id=m.movie_id) }}">
+      <div class="poster">
+        {% if m.poster_url %}
+          <img src="{{ m.poster_url }}" alt="{{ m.title }} poster" loading="lazy" onerror="this.style.display='none'">
+        {% endif %}
+        <div class="poster-fallback">{{ m.title }}</div>
+        {% if m.rating %}
+          <span class="poster-rating"><strong class="rating-star">★</strong> {{ '%.1f'|format(m.rating) }}</span>
+        {% endif %}
+      </div>
+      <div class="rail-card-body">
+        <strong>{{ m.title }}</strong>
+        <span>{{ m.genre or 'Cinema' }}</span>
+      </div>
+    </a>
+    {% endfor %}
   </div>
 </section>
 {% endif %}
@@ -44,7 +127,7 @@
     <span class="section-count mono">{{ movies|length }} film{{ '' if movies|length == 1 else 's' }}</span>
   </div>
 
-  <form class="filter-bar" method="GET" action="{{ url_for('index') }}#movies">
+  <form class="filter-bar glass-panel" method="GET" action="{{ url_for('index') }}#movies">
     <div class="filter-pills" role="group" aria-label="Filter by language">
       <a class="chip {% if not language_filter %}active{% endif %}"
          href="{{ url_for('index', q=search_q, genre=genre_filter, sort=sort_by) }}#movies">All Languages</a>
@@ -75,14 +158,14 @@
 
       <button class="btn btn-primary btn-sm" type="submit">Search</button>
       {% if search_q or genre_filter or language_filter or sort_by != 'featured' %}
-        <a class="btn btn-secondary btn-sm" href="{{ url_for('index') }}#movies">Reset</a>
+        <a class="btn btn-glass btn-sm" href="{{ url_for('index') }}#movies">Reset</a>
       {% endif %}
     </div>
   </form>
 
   <div class="movie-grid">
     {% for movie in movies %}
-    <article class="movie-card">
+    <article class="movie-card" data-reveal>
       <a class="movie-card-link" href="{{ url_for('movie_detail', movie_id=movie.movie_id) }}">
         <div class="poster">
           {% if movie.poster_url %}
@@ -105,9 +188,9 @@
       </a>
     </article>
     {% else %}
-    <div class="empty empty-full">
+    <div class="empty empty-full glass-panel">
       <p>No movies match your current search or filter selection.</p>
-      <a class="btn btn-secondary btn-sm" href="{{ url_for('index') }}#movies">Reset Filters</a>
+      <a class="btn btn-glass btn-sm" href="{{ url_for('index') }}#movies">Reset Filters</a>
     </div>
     {% endfor %}
   </div>
@@ -118,7 +201,7 @@
   <div class="section-head">
     <div>
       <h2>Coming Soon</h2>
-      <p class="muted section-sub">Upcoming releases not yet open for ticket booking</p>
+      <p class="muted section-sub">Upcoming premieres arriving shortly in {{ app_settings.default_city }}</p>
     </div>
     <span class="section-count mono">{{ coming_soon|length }} upcoming</span>
   </div>
@@ -140,7 +223,7 @@
         <h3>{{ movie.title }}</h3>
         <p class="movie-sub">{{ movie.genre or 'Cinema' }} · {{ movie.language or 'English' }}</p>
         <p class="movie-meta-line">{{ movie.duration_minutes }} min{% if movie.director %} · Dir. {{ movie.director }}{% endif %}</p>
-        <span class="book-cta">View Details →</span>
+        <span class="book-cta">Preview Film →</span>
       </div>
     </a>
     {% endfor %}

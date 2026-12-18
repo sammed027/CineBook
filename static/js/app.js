@@ -3,6 +3,53 @@ document.addEventListener("DOMContentLoaded", () => {
     window.lucide.createIcons();
   }
 
+  const prefersReducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // 0a. Liquid-Glass Scroll Entrance Reveals (respects prefers-reduced-motion)
+  const revealEls = [...document.querySelectorAll("[data-reveal]")];
+  if (revealEls.length) {
+    if (prefersReducedMotion || !("IntersectionObserver" in window)) {
+      revealEls.forEach((el) => el.classList.add("is-visible"));
+    } else {
+      const revObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              revObserver.unobserve(entry.target);
+            }
+          });
+        },
+        { threshold: 0.01, rootMargin: "120px 0px 120px 0px" }
+      );
+      revealEls.forEach((el) => revObserver.observe(el));
+    }
+  }
+
+  // 0b. Mobile Header Search Sheet Toggle
+  const mobileSearchBtn = document.getElementById("mobile-search-toggle");
+  const mobileSearchSheet = document.getElementById("mobile-search-sheet");
+  const mobileSearchInput = document.getElementById("mobile-search-input");
+  const toggleMobileSearch = (forceOpen) => {
+    if (!mobileSearchSheet) return;
+    const willOpen = typeof forceOpen === "boolean" ? forceOpen : !mobileSearchSheet.classList.contains("open");
+    mobileSearchSheet.classList.toggle("open", willOpen);
+    mobileSearchBtn?.setAttribute("aria-expanded", String(willOpen));
+    if (willOpen) setTimeout(() => mobileSearchInput?.focus(), 60);
+  };
+  mobileSearchBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleMobileSearch();
+  });
+  document.addEventListener("click", (e) => {
+    if (mobileSearchSheet?.classList.contains("open") && !e.target.closest(".nav-shell")) {
+      toggleMobileSearch(false);
+    }
+  });
+  document.querySelectorAll("[data-dock-search]").forEach((el) => {
+    el.addEventListener("click", () => toggleMobileSearch(true));
+  });
+
   // 1. Prevent accidental double form submission
   document.querySelectorAll("form[data-lock-submit]").forEach((form) => {
     form.addEventListener("submit", () => {
@@ -17,18 +64,29 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
-  // 2. Spotlight Carousel (dots + thumbnail pills)
+  // 2. Spotlight Carousel (dots + thumbnail pills, pauses under reduced motion)
   const slides = [...document.querySelectorAll(".spotlight-slide")];
   const slideTriggers = [...document.querySelectorAll("[data-slide-to]")];
   if (slides.length > 1) {
     let idx = 0;
+    let carouselTimer = null;
     const showSlide = (n) => {
       idx = (n + slides.length) % slides.length;
       slides.forEach((s, i) => s.classList.toggle("active", i === idx));
       slideTriggers.forEach((btn) => btn.classList.toggle("active", Number(btn.dataset.slideTo) === idx));
     };
-    slideTriggers.forEach((btn) => btn.addEventListener("click", () => showSlide(Number(btn.dataset.slideTo))));
-    setInterval(() => showSlide(idx + 1), 6500);
+    slideTriggers.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        showSlide(Number(btn.dataset.slideTo));
+        if (carouselTimer) {
+          clearInterval(carouselTimer);
+          carouselTimer = null;
+        }
+      });
+    });
+    if (!prefersReducedMotion) {
+      carouselTimer = setInterval(() => showSlide(idx + 1), 6500);
+    }
   }
 
   // 3. Movie Detail: Date, Theatre & Format Filter
