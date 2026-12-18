@@ -229,6 +229,38 @@ CREATE TABLE IF NOT EXISTS food_order_items (
   INDEX idx_foi_order (food_order_id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS movie_reviews (
+  review_id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  movie_id INT NOT NULL,
+  booking_id INT NOT NULL,
+  rating TINYINT NOT NULL,
+  headline VARCHAR(120) NOT NULL DEFAULT '',
+  review_text VARCHAR(1000) NOT NULL DEFAULT '',
+  is_verified_watch TINYINT(1) NOT NULL DEFAULT 1,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_review_user_movie (user_id, movie_id),
+  FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+  FOREIGN KEY (movie_id) REFERENCES movies(movie_id) ON DELETE CASCADE,
+  FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
+  INDEX idx_reviews_movie_date (movie_id, created_at),
+  INDEX idx_reviews_user (user_id, updated_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS user_achievements (
+  achievement_id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  badge_code VARCHAR(50) NOT NULL,
+  badge_title VARCHAR(100) NOT NULL,
+  badge_description VARCHAR(240) NOT NULL,
+  points INT NOT NULL DEFAULT 0,
+  unlocked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_user_badge (user_id, badge_code),
+  FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+  INDEX idx_ua_user (user_id, unlocked_at)
+) ENGINE=InnoDB;
+
 -- Theatres & Screens
 INSERT INTO theatres(name,location,amenities)
 SELECT 'CineMax Central','Gokul Road, Hubballi','IMAX Laser · Dolby Atmos · M-Ticket'

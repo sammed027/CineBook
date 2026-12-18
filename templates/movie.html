@@ -165,4 +165,108 @@
   </div>
   {% endif %}
 </section>
+
+<section class="reviews-section" id="reviews">
+  <div class="section-head">
+    <div>
+      <h2>Verified Audience Reviews</h2>
+      <p class="muted section-sub">Only customers who have completed a confirmed showtime can rate this movie</p>
+    </div>
+    {% if review_bundle.review_count %}
+      <span class="review-avg-badge mono">
+        <strong class="rating-star">★</strong> {{ '%.1f'|format(review_bundle.average_rating) }} / 5 · {{ review_bundle.review_count }} review{{ '' if review_bundle.review_count == 1 else 's' }}
+      </span>
+    {% endif %}
+  </div>
+
+  {% if current_user and eligible_watch %}
+  <form class="review-compose-card" method="POST" action="{{ url_for('submit_review', movie_id=movie.movie_id) }}" data-lock-submit>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="movie">
+    <div class="review-compose-head">
+      <div>
+        <span class="eyebrow">Verified Ticket Holder</span>
+        <h3>{{ 'Update Your Review' if my_review else 'Rate & Review ' ~ movie.title }}</h3>
+      </div>
+      <div class="star-picker" data-star-picker>
+        {% set cur_stars = my_review.rating if my_review else 5 %}
+        <input type="hidden" name="rating" value="{{ cur_stars }}" data-star-value>
+        {% for n in range(1, 6) %}
+          <button type="button"
+                  class="star-pick-btn {% if n <= cur_stars %}active{% endif %}"
+                  data-star="{{ n }}"
+                  aria-label="Rate {{ n }} stars">★</button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="mr-headline">Review Headline (optional)</label>
+      <input class="form-control" id="mr-headline" name="headline" maxlength="120"
+             value="{{ my_review.headline if my_review else '' }}"
+             placeholder="e.g. Stunning IMAX visuals and score">
+    </div>
+    <div class="form-group">
+      <label for="mr-text">Your Review</label>
+      <textarea class="form-control" id="mr-text" name="review_text" rows="3" maxlength="1000"
+                placeholder="Share what stood out about this film...">{{ my_review.review_text if my_review else '' }}</textarea>
+    </div>
+    <div class="review-compose-actions">
+      <button type="submit" class="btn btn-primary btn-sm">{{ 'Update Review' if my_review else 'Post Verified Review' }}</button>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('memories') }}">View Cinema Passport</a>
+    </div>
+  </form>
+  {% if my_review %}
+  <form method="POST" action="{{ url_for('delete_review_route', review_id=my_review.review_id) }}"
+        class="review-delete-inline"
+        onsubmit="return confirm('Remove your review for {{ movie.title }}?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="movie">
+    <input type="hidden" name="movie_id" value="{{ movie.movie_id }}">
+    <button type="submit" class="btn btn-danger-soft btn-sm">Delete My Review</button>
+  </form>
+  {% endif %}
+  {% elif current_user %}
+  <div class="review-eligibility-note">
+    <i data-lucide="shield-check" class="icon-sm"></i>
+    <span>Reviews unlock automatically after you complete a confirmed screening of {{ movie.title }}.</span>
+  </div>
+  {% endif %}
+
+  {% if review_bundle.reviews %}
+  <div class="reviews-grid">
+    {% for r in review_bundle.reviews %}
+    <article class="review-card {% if r.is_owner %}is-owner{% endif %}">
+      <div class="review-card-top">
+        <div>
+          <strong>{{ r.reviewer_name }}</strong>
+          <span class="verified-watch-tag">Verified Watch</span>
+        </div>
+        <span class="review-stars mono" aria-label="{{ r.rating }} out of 5 stars">
+          {% for _ in range(r.rating) %}★{% endfor %}{% for _ in range(5 - r.rating) %}<span class="star-dim">★</span>{% endfor %}
+        </span>
+      </div>
+      {% if r.headline %}<h4 class="review-headline">{{ r.headline }}</h4>{% endif %}
+      {% if r.review_text %}<p class="review-body">{{ r.review_text }}</p>{% endif %}
+      <div class="review-card-foot">
+        <span class="mono muted">{{ r.updated_at.strftime('%d %b %Y') }}</span>
+        {% if r.is_owner %}
+        <form method="POST" action="{{ url_for('delete_review_route', review_id=r.review_id) }}"
+              onsubmit="return confirm('Delete this review?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next" value="movie">
+          <input type="hidden" name="movie_id" value="{{ movie.movie_id }}">
+          <button type="submit" class="link-danger-btn">Delete</button>
+        </form>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty">
+    No verified audience reviews yet. Be the first viewer to rate {{ movie.title }} after your screening!
+  </div>
+  {% endif %}
+</section>
 {% endblock %}

@@ -825,6 +825,303 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     confettiRoot.appendChild(frag);
   }
+
+  // 11. CineBook Memories: Interactive Star Picker & Passport Review Modal
+  const syncStarPicker = (pickerEl, value) => {
+    const val = Math.max(1, Math.min(5, Number(value) || 5));
+    const inputEl = pickerEl.querySelector("[data-star-value]");
+    if (inputEl) inputEl.value = String(val);
+    pickerEl.querySelectorAll("[data-star]").forEach((btn) => {
+      btn.classList.toggle("active", Number(btn.dataset.star) <= val);
+    });
+  };
+
+  document.querySelectorAll("[data-star-picker]").forEach((picker) => {
+    picker.querySelectorAll("[data-star]").forEach((btn) => {
+      btn.addEventListener("click", () => syncStarPicker(picker, btn.dataset.star));
+    });
+  });
+
+  const passportRevModal = document.getElementById("passport-review-modal");
+  if (passportRevModal) {
+    const prmPicker = document.getElementById("prm-star-picker");
+    const prmDelForm = document.getElementById("passport-delete-review-form");
+    document.querySelectorAll("[data-open-review-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const revId = btn.dataset.reviewId || "";
+        document.getElementById("prm-title").textContent = revId
+          ? `Edit Review — ${btn.dataset.movieTitle}`
+          : `Rate ${btn.dataset.movieTitle}`;
+        document.getElementById("prm-movie-id").value = btn.dataset.movieId || "";
+        document.getElementById("prm-headline").value = btn.dataset.headline || "";
+        document.getElementById("prm-body").value = btn.dataset.reviewText || "";
+        if (prmPicker) syncStarPicker(prmPicker, btn.dataset.rating || 5);
+        if (prmDelForm) {
+          if (revId) {
+            prmDelForm.action = `/memories/reviews/${revId}/delete`;
+            prmDelForm.style.display = "block";
+          } else {
+            prmDelForm.style.display = "none";
+          }
+        }
+        passportRevModal.classList.add("open");
+      });
+    });
+  }
+
+  // 12. CineBook Memories: Client-Side 1080x1350 Movie Memory Card Canvas Generator
+  const memModal = document.getElementById("memory-card-modal");
+  const memCanvas = document.getElementById("memory-canvas");
+  if (memModal && memCanvas) {
+    const ctx = memCanvas.getContext("2d");
+    const dlBtn = document.getElementById("download-memory-btn");
+    const shareBtn = document.getElementById("share-memory-btn");
+    const shareNote = document.getElementById("memory-share-note");
+    let currentCardMeta = null;
+
+    const wrapCanvasLines = (text, maxWidth, maxLines) => {
+      const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+      const lines = [];
+      let line = "";
+      for (const word of words) {
+        const candidate = line ? `${line} ${word}` : word;
+        if (ctx.measureText(candidate).width > maxWidth && line) {
+          lines.push(line);
+          line = word;
+          if (lines.length >= maxLines) break;
+        } else {
+          line = candidate;
+        }
+      }
+      if (line && lines.length < maxLines) lines.push(line);
+      if (lines.length === maxLines && words.length > lines.join(" ").split(" ").length) {
+        lines[maxLines - 1] = `${lines[maxLines - 1].replace(/[.,!?]+$/, "")}...`;
+      }
+      return lines;
+    };
+
+    const drawRoundedRect = (x, y, w, h, r) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    };
+
+    const drawTypographyPosterFallback = (x, y, w, h, meta) => {
+      const pGrad = ctx.createLinearGradient(x, y, x + w, y + h);
+      pGrad.addColorStop(0, "#15253b");
+      pGrad.addColorStop(1, "#091320");
+      drawRoundedRect(x, y, w, h, 24);
+      ctx.fillStyle = pGrad;
+      ctx.fill();
+      ctx.strokeStyle = "rgba(240, 192, 90, 0.55)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = "#f0c05a";
+      ctx.font = "700 22px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("CINEBOOK FEATURE FILM", x + w / 2, y + 110);
+
+      ctx.fillStyle = "#f4f7fb";
+      ctx.font = "800 46px 'Plus Jakarta Sans', sans-serif";
+      const lines = wrapCanvasLines(meta.title, w - 70, 4);
+      lines.forEach((ln, idx) => {
+        ctx.fillText(ln, x + w / 2, y + h / 2 - ((lines.length - 1) * 28) + idx * 58);
+      });
+
+      ctx.fillStyle = "#a9bcd2";
+      ctx.font = "600 22px Inter, sans-serif";
+      ctx.fillText(meta.genre || "Cinema Premiere", x + w / 2, y + h - 80);
+    };
+
+    const renderMemoryCardCanvas = (meta, posterImg) => {
+      const W = 1080;
+      const H = 1350;
+      ctx.clearRect(0, 0, W, H);
+
+      // Background midnight navy gradient
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, "#07101c");
+      bg.addColorStop(0.55, "#0d1b2f");
+      bg.addColorStop(1, "#081220");
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle outer gold cinema border
+      drawRoundedRect(36, 36, W - 72, H - 72, 28);
+      ctx.strokeStyle = "rgba(240, 192, 90, 0.42)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Header bar
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#f0c05a";
+      ctx.font = "700 24px Inter, sans-serif";
+      ctx.fillText("CINEBOOK MEMORY PASSPORT", 84, 108);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#a9bcd2";
+      ctx.font = "600 22px 'JetBrains Mono', monospace";
+      ctx.fillText("VERIFIED WATCH", W - 84, 108);
+
+      // Centered Poster Frame (480 x 680)
+      const pw = 460;
+      const ph = 660;
+      const px = (W - pw) / 2;
+      const py = 154;
+
+      if (posterImg) {
+        ctx.save();
+        drawRoundedRect(px, py, pw, ph, 24);
+        ctx.clip();
+        ctx.drawImage(posterImg, px, py, pw, ph);
+        ctx.restore();
+        drawRoundedRect(px, py, pw, ph, 24);
+        ctx.strokeStyle = "rgba(240, 192, 90, 0.5)";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      } else {
+        drawTypographyPosterFallback(px, py, pw, ph, meta);
+      }
+
+      // Movie Title
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#f4f7fb";
+      ctx.font = "800 44px 'Plus Jakarta Sans', sans-serif";
+      const titleLines = wrapCanvasLines(meta.title, W - 180, 2);
+      titleLines.forEach((ln, idx) => {
+        ctx.fillText(ln, W / 2, 886 + idx * 54);
+      });
+
+      const metaY = titleLines.length > 1 ? 992 : 950;
+
+      // Star Rating
+      const starsNum = Number(meta.rating || 0);
+      ctx.fillStyle = "#f0c05a";
+      ctx.font = "700 38px Inter, sans-serif";
+      if (starsNum > 0) {
+        const starsStr = `${"★".repeat(starsNum)}${"☆".repeat(5 - starsNum)}  ${starsNum}/5`;
+        ctx.fillText(starsStr, W / 2, metaY);
+      } else {
+        ctx.font = "600 24px Inter, sans-serif";
+        ctx.fillText("★ WATCHED IN THEATRE", W / 2, metaY);
+      }
+
+      // Date & Theatre Venue
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "600 26px Inter, sans-serif";
+      ctx.fillText(`${meta.date}  ·  ${meta.theatre}`, W / 2, metaY + 56);
+
+      // Optional Quote
+      if (meta.quote) {
+        ctx.fillStyle = "#e2e8f0";
+        ctx.font = "italic 25px Inter, sans-serif";
+        const qLines = wrapCanvasLines(`"${meta.quote}"`, W - 220, 2);
+        qLines.forEach((ql, idx) => {
+          ctx.fillText(ql, W / 2, metaY + 120 + idx * 36);
+        });
+      }
+
+      // Footer Branding
+      ctx.strokeStyle = "rgba(240, 192, 90, 0.25)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(84, H - 122);
+      ctx.lineTo(W - 84, H - 122);
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#e84a5f";
+      ctx.font = "800 28px 'Plus Jakarta Sans', sans-serif";
+      ctx.fillText("CineBook", 84, H - 74);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "500 20px Inter, sans-serif";
+      ctx.fillText("Memories · Smart Cinema Experience", W - 84, H - 74);
+    };
+
+    const loadAndDrawMemoryCard = (meta) => {
+      currentCardMeta = meta;
+      if (shareNote) shareNote.textContent = "";
+      renderMemoryCardCanvas(meta, null);
+      if (!meta.poster) return;
+
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        renderMemoryCardCanvas(meta, img);
+        // Verify canvas is not CORS-tainted before enabling export; fallback to typography if tainted
+        try {
+          memCanvas.toDataURL("image/png");
+        } catch (_corsErr) {
+          renderMemoryCardCanvas(meta, null);
+          if (shareNote) shareNote.textContent = "External poster CORS restricted — generated clean typography Memory Card.";
+        }
+      };
+      img.onerror = () => {
+        renderMemoryCardCanvas(meta, null);
+      };
+      img.src = meta.poster;
+    };
+
+    document.querySelectorAll("[data-open-memory-card]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        loadAndDrawMemoryCard({
+          title: btn.dataset.title || "Movie",
+          poster: btn.dataset.poster || "",
+          genre: btn.dataset.genre || "Cinema",
+          rating: Number(btn.dataset.rating || 0),
+          date: btn.dataset.date || "",
+          theatre: btn.dataset.theatre || "CineBook Theatre",
+          quote: btn.dataset.quote || "",
+        });
+        memModal.classList.add("open");
+      });
+    });
+
+    const triggerDownload = () => {
+      const slug = (currentCardMeta?.title || "movie").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const link = document.createElement("a");
+      link.download = `cinebook-memory-${slug || "card"}.png`;
+      link.href = memCanvas.toDataURL("image/png");
+      link.click();
+    };
+
+    dlBtn?.addEventListener("click", () => {
+      triggerDownload();
+      if (shareNote) shareNote.textContent = "Downloaded 1080 × 1350 PNG Memory Card!";
+    });
+
+    shareBtn?.addEventListener("click", () => {
+      memCanvas.toBlob(async (blob) => {
+        if (!blob) {
+          triggerDownload();
+          return;
+        }
+        const file = new File([blob], "cinebook-memory.png", { type: "image/png" });
+        if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({
+              files: [file],
+              title: `${currentCardMeta?.title || "Movie"} — CineBook Memory`,
+              text: `Watched ${currentCardMeta?.title || "a movie"} at ${currentCardMeta?.theatre || "CineBook"}!`,
+            });
+            if (shareNote) shareNote.textContent = "Shared Memory Card!";
+            return;
+          } catch (_cancel) {
+            // Fall through cleanly if user dismissed native sheet or unsupported
+          }
+        }
+        triggerDownload();
+        if (shareNote) shareNote.textContent = "Direct share unavailable on this browser — downloaded PNG instead!";
+      }, "image/png");
+    });
+  }
 });
 
 function fillDemo(email, password) {

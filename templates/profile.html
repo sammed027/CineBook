@@ -7,7 +7,10 @@
     <h1>My Profile</h1>
     <p class="muted page-sub">Member since {{ user.created_at.strftime('%d %b %Y') }} · {{ user.email }}</p>
   </div>
-  <a class="btn btn-secondary btn-sm" href="{{ url_for('my_bookings') }}">My Tickets →</a>
+  <div class="notif-head-actions">
+    <a class="btn btn-gold btn-sm" href="{{ url_for('memories') }}">Open Cinema Passport →</a>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('my_bookings') }}">My Tickets →</a>
+  </div>
 </header>
 
 <section class="account-summary-bar" aria-label="Account booking summary">

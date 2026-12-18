@@ -63,6 +63,15 @@ from food_service import (
     get_active_food_menu,
     get_food_order_status_for_user,
 )
+from memories_service import (
+    MemoryError,
+    delete_movie_review,
+    evaluate_and_unlock_achievements,
+    get_cinema_passport,
+    get_eligible_watch_booking,
+    get_movie_public_reviews,
+    upsert_movie_review,
+)
 
 # =========================================================
 # APPLICATION CONFIGURATION & SECURITY
@@ -293,12 +302,20 @@ def movie_detail(movie_id):
         s["fill_state"] = "fast" if ratio <= 0.25 else ("filling" if ratio <= 0.6 else "available")
         theatres_map[t_id]["shows"].append(s)
 
+    uid = session.get("user_id")
+    review_bundle = get_movie_public_reviews(movie_id, viewer_user_id=uid)
+    eligible_watch = get_eligible_watch_booking(uid, movie_id) if uid else None
+    my_review = next((r for r in review_bundle["reviews"] if r["is_owner"]), None)
+
     return render_template(
         "movie.html",
         movie=movie,
         shows=shows,
         shows_by_date=list(shows_by_date.values()),
         all_formats=all_formats,
+        review_bundle=review_bundle,
+        eligible_watch=eligible_watch,
+        my_review=my_review,
     )
 
 
@@ -768,6 +785,10 @@ def book():
     if confirmed_booking_id:
         notify_inapp_booking_confirmed(confirmed_booking_id)
         notify_booking_confirmed(confirmed_booking_id, app.secret_key)
+        try:
+            evaluate_and_unlock_achievements(session["user_id"])
+        except Exception:
+            pass
         flash(f"Booking confirmed! E-Ticket Reference: {confirmed_ref}", "success")
         return redirect(url_for("my_bookings", highlight=confirmed_ref, celebrate="1"))
     return redirect(url_for("my_bookings"))
@@ -843,6 +864,10 @@ def api_verify_payment():
         )
         notify_inapp_booking_confirmed(res["booking_id"])
         notify_booking_confirmed(res["booking_id"], app.secret_key)
+        try:
+            evaluate_and_unlock_achievements(session["user_id"])
+        except Exception:
+            pass
 
     flash(f"Payment verified and booking confirmed! Reference: {res['booking_reference']}", "success")
     return jsonify(
@@ -950,6 +975,63 @@ def api_food_order_status(food_ref):
     if not info:
         return jsonify(error="Food order not found."), 404
     return jsonify(info), 200
+
+
+# =========================================================
+# CINEBOOK MEMORIES: CINEMA PASSPORT, REVIEWS & BADGES
+# =========================================================
+
+@app.route("/memories")
+@login_required
+def memories():
+    passport = get_cinema_passport(session["user_id"])
+    return render_template("memories.html", passport=passport)
+
+
+def _handle_review_post(movie_id):
+    rating = request.form.get("rating")
+    headline = request.form.get("headline", "")
+    review_text = request.form.get("review_text", "")
+    next_target = request.form.get("next", "").strip()
+
+    fallback_url = url_for("memories") if next_target == "memories" else (
+        url_for("movie_detail", movie_id=movie_id) + "#reviews" if movie_id else url_for("memories")
+    )
+    try:
+        upsert_movie_review(session["user_id"], movie_id, rating, headline=headline, review_text=review_text)
+        flash("Your verified rating and review have been saved.", "success")
+    except MemoryError as exc:
+        flash(str(exc), "danger")
+    return redirect(fallback_url)
+
+
+@app.route("/movie/<int:movie_id>/review", methods=["POST"])
+@login_required
+def submit_review(movie_id):
+    return _handle_review_post(movie_id)
+
+
+@app.route("/memories/reviews", methods=["POST"])
+@login_required
+def submit_review_from_passport():
+    movie_id = request.form.get("movie_id", type=int) or 0
+    return _handle_review_post(movie_id)
+
+
+@app.route("/memories/reviews/<int:review_id>/delete", methods=["POST"])
+@login_required
+def delete_review_route(review_id):
+    next_target = request.form.get("next", "").strip()
+    movie_id = request.form.get("movie_id", type=int)
+    deleted = delete_movie_review(session["user_id"], review_id)
+    if deleted:
+        flash("Your review has been deleted.", "info")
+    else:
+        flash("Review not found or you do not have permission to delete it.", "danger")
+
+    if next_target == "movie" and movie_id:
+        return redirect(url_for("movie_detail", movie_id=movie_id) + "#reviews")
+    return redirect(url_for("memories"))
 
 
 @app.route("/cancel/<int:booking_id>", methods=["POST"])

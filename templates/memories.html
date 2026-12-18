@@ -1,0 +1,243 @@
+{% extends "base.html" %}
+{% block title %}My Cinema Passport — {{ app_settings.site_name }}{% endblock %}
+
+{% block content %}
+<header class="passport-hero">
+  <div class="passport-hero-copy">
+    <div class="passport-tier-row">
+      <span class="passport-eyebrow"><i data-lucide="award" class="icon-xs"></i> CINEBOOK MEMORIES · PASSPORT</span>
+      <span class="passport-tier-badge">{{ passport.stats.tier }}</span>
+    </div>
+    <h1>{{ current_user }}'s Cinema Passport</h1>
+    <p class="muted passport-sub">
+      Every completed screening, verified movie review, unlocked badge, and shareable premiere memory in one private vault.
+    </p>
+  </div>
+
+  <div class="passport-points-card">
+    <span class="passport-pts-label">Total CinePoints</span>
+    <strong class="passport-pts-val mono">{{ passport.stats.points }}</strong>
+    <span class="passport-pts-sub">{{ passport.stats.unlocked_count }} / {{ passport.stats.total_badges }} badges unlocked</span>
+  </div>
+</header>
+
+<!-- 5 Core Passport Metrics -->
+<section class="passport-stats-grid" aria-label="Cinema statistics">
+  <div class="passport-stat">
+    <span class="passport-stat-label">Movies Watched</span>
+    <strong class="passport-stat-value mono">{{ passport.stats.movies_watched }}</strong>
+    <span class="passport-stat-hint">{{ passport.stats.completed_visits }} completed screening{{ '' if passport.stats.completed_visits == 1 else 's' }}</span>
+  </div>
+  <div class="passport-stat">
+    <span class="passport-stat-label">Confirmed Bookings</span>
+    <strong class="passport-stat-value mono">{{ passport.stats.confirmed_bookings }}</strong>
+    <span class="passport-stat-hint">{{ (passport.stats.total_runtime_mins // 60) }}h {{ (passport.stats.total_runtime_mins % 60) }}m watched</span>
+  </div>
+  <div class="passport-stat">
+    <span class="passport-stat-label">Theatres Visited</span>
+    <strong class="passport-stat-value mono">{{ passport.stats.theatres_visited }}</strong>
+    <span class="passport-stat-hint">Top: {{ passport.stats.favourite_theatre }}</span>
+  </div>
+  <div class="passport-stat">
+    <span class="passport-stat-label">Favourite Genre</span>
+    <strong class="passport-stat-value passport-stat-text">{{ passport.stats.favourite_genre }}</strong>
+    <span class="passport-stat-hint">{{ passport.stats.distinct_genres }} genre{{ '' if passport.stats.distinct_genres == 1 else 's' }} explored</span>
+  </div>
+  <div class="passport-stat">
+    <span class="passport-stat-label">Total CinePoints</span>
+    <strong class="passport-stat-value passport-stat-gold mono">{{ passport.stats.points }}</strong>
+    <span class="passport-stat-hint">{{ passport.stats.reviews_written }} verified review{{ '' if passport.stats.reviews_written == 1 else 's' }}</span>
+  </div>
+</section>
+
+<!-- Achievements & Milestones -->
+<section class="passport-section" aria-label="Achievements and badges">
+  <div class="section-head">
+    <div>
+      <h2>Achievements &amp; Badges</h2>
+      <p class="muted section-sub">Awarded automatically from verified ticket watches, reviews, and counter snacks</p>
+    </div>
+    <span class="section-count mono">{{ passport.stats.unlocked_count }} / {{ passport.stats.total_badges }}</span>
+  </div>
+
+  <div class="badge-grid">
+    {% for b in passport.badges %}
+    <article class="badge-card {% if b.unlocked %}is-unlocked{% else %}is-locked{% endif %}">
+      <div class="badge-card-top">
+        <span class="badge-icon-wrap">
+          <i data-lucide="{{ b.icon }}" class="icon-md"></i>
+        </span>
+        <span class="badge-pts mono">+{{ b.points }} pts</span>
+      </div>
+      <h3>{{ b.title }}</h3>
+      <p class="badge-desc">{{ b.description }}</p>
+      <div class="badge-progress-wrap">
+        <div class="badge-progress-track">
+          <div class="badge-progress-fill" style="width: {{ b.progress_pct }}%"></div>
+        </div>
+        <div class="badge-meta mono">
+          {% if b.unlocked %}
+            <span class="badge-status-ok">Unlocked · {{ b.unlocked_at.strftime('%d %b %Y') }}</span>
+          {% else %}
+            <span>{{ b.progress_current }} / {{ b.target }}</span>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+</section>
+
+<!-- Watched Movies Timeline & Memory Cards -->
+<section class="passport-section" aria-label="Watched movie timeline">
+  <div class="section-head">
+    <div>
+      <h2>Watched Movie Timeline</h2>
+      <p class="muted section-sub">Rate verified screenings or generate shareable 1080×1350 CineBook Memory Cards</p>
+    </div>
+    <a class="btn btn-secondary btn-sm" href="{{ url_for('my_bookings') }}">All Tickets →</a>
+  </div>
+
+  {% if passport.watches %}
+  <div class="memory-timeline">
+    {% for w in passport.watches %}
+    <article class="memory-item">
+      <a class="memory-poster-link" href="{{ url_for('movie_detail', movie_id=w.movie_id) }}">
+        {% if w.poster_url %}
+          <img src="{{ w.poster_url }}" alt="{{ w.title }} poster" loading="lazy" onerror="this.style.display='none'">
+        {% else %}
+          <div class="poster-fallback">{{ w.title }}</div>
+        {% endif %}
+      </a>
+
+      <div class="memory-body">
+        <div class="memory-meta-top">
+          <span class="verified-watch-tag">Verified Watch</span>
+          <span class="mono muted">{{ w.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}</span>
+          <span class="muted">· {{ w.format or '2D' }}</span>
+        </div>
+        <h3><a href="{{ url_for('movie_detail', movie_id=w.movie_id) }}">{{ w.title }}</a></h3>
+        <p class="memory-venue">{{ w.theatre_name }} · {{ w.screen_name }} · {{ w.genre or 'Cinema' }}</p>
+
+        {% if w.user_rating %}
+        <div class="memory-user-review">
+          <span class="review-stars mono">
+            {% for _ in range(w.user_rating) %}★{% endfor %}{% for _ in range(5 - w.user_rating) %}<span class="star-dim">★</span>{% endfor %}
+          </span>
+          {% if w.review_headline %}<strong>{{ w.review_headline }}</strong>{% endif %}
+          {% if w.review_text %}<p class="memory-quote">"{{ w.review_text }}"</p>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+
+      <div class="memory-actions">
+        <button type="button"
+                class="btn btn-gold btn-sm"
+                data-open-memory-card
+                data-title="{{ w.title }}"
+                data-poster="{{ w.poster_url or '' }}"
+                data-genre="{{ w.genre or 'Cinema' }}"
+                data-rating="{{ w.user_rating or 0 }}"
+                data-date="{{ w.start_time.strftime('%d %b %Y') }}"
+                data-theatre="{{ w.theatre_name }}"
+                data-quote="{{ w.review_headline or w.review_text or '' }}">
+          <i data-lucide="image" class="icon-sm"></i> Memory Card
+        </button>
+
+        <button type="button"
+                class="btn btn-secondary btn-sm"
+                data-open-review-modal
+                data-movie-id="{{ w.movie_id }}"
+                data-movie-title="{{ w.title }}"
+                data-rating="{{ w.user_rating or 5 }}"
+                data-headline="{{ w.review_headline or '' }}"
+                data-review-text="{{ w.review_text or '' }}"
+                data-review-id="{{ w.review_id or '' }}">
+          <i data-lucide="star" class="icon-sm"></i> {{ 'Edit Review' if w.user_rating else 'Rate Movie' }}
+        </button>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="empty">
+    <p>You have no completed movie screenings yet. Once your booked showtime finishes, your watched films, badges, reviews, and Memory Cards will unlock here automatically!</p>
+    <div class="empty-actions">
+      <a class="btn btn-primary btn-sm" href="{{ url_for('index') }}">Browse Now Showing</a>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('my_bookings') }}">Check Upcoming Tickets</a>
+    </div>
+  </div>
+  {% endif %}
+</section>
+
+<!-- Rate / Edit Review Modal -->
+<div class="modal-backdrop" id="passport-review-modal" role="dialog" aria-modal="true" aria-labelledby="prm-title">
+  <div class="modal-box">
+    <div class="modal-kicker">Verified Screening Review</div>
+    <h3 id="prm-title" class="modal-title">Rate Movie</h3>
+
+    <form method="POST" action="{{ url_for('submit_review_from_passport') }}" id="passport-review-form" data-lock-submit>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="memories">
+      <input type="hidden" name="movie_id" id="prm-movie-id" value="">
+
+      <div class="form-group">
+        <label>Your Star Rating (1–5) *</label>
+        <div class="star-picker" id="prm-star-picker" data-star-picker>
+          <input type="hidden" name="rating" id="prm-rating" value="5" data-star-value>
+          {% for n in range(1, 6) %}
+            <button type="button" class="star-pick-btn active" data-star="{{ n }}" aria-label="Rate {{ n }} stars">★</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label for="prm-headline">Headline (optional)</label>
+        <input class="form-control" id="prm-headline" name="headline" maxlength="120" placeholder="Short summary of your screening">
+      </div>
+      <div class="form-group">
+        <label for="prm-body">Review (optional)</label>
+        <textarea class="form-control" id="prm-body" name="review_text" rows="3" maxlength="1000" placeholder="What made this screening memorable?"></textarea>
+      </div>
+
+      <div class="two-col">
+        <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Review</button>
+      </div>
+    </form>
+
+    <form method="POST" id="passport-delete-review-form" style="display:none;margin-top:10px"
+          onsubmit="return confirm('Delete this review?')">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="next" value="memories">
+      <button type="submit" class="btn btn-danger-soft btn-full btn-sm">Delete Review</button>
+    </form>
+  </div>
+</div>
+
+<!-- Client-Side 1080x1350 Movie Memory Card Generator Modal -->
+<div class="modal-backdrop" id="memory-card-modal" role="dialog" aria-modal="true" aria-labelledby="mc-modal-title">
+  <div class="modal-box memory-card-modal-box">
+    <div class="ticket-modal-head">
+      <span class="modal-kicker">CineBook Premiere Memory</span>
+      <span class="mono muted text-xs">1080 × 1350 PNG</span>
+    </div>
+    <h3 id="mc-modal-title" class="ticket-modal-title">Your Movie Memory Card</h3>
+
+    <div class="memory-canvas-wrap">
+      <canvas id="memory-canvas" width="1080" height="1350" aria-label="Generated Movie Memory Card"></canvas>
+    </div>
+    <p id="memory-share-note" class="muted text-xs" style="text-align:center;margin:8px 0 12px"></p>
+
+    <div class="two-col">
+      <button type="button" class="btn btn-gold" id="download-memory-btn">
+        <i data-lucide="download" class="icon-sm"></i> Download PNG
+      </button>
+      <button type="button" class="btn btn-secondary" id="share-memory-btn">
+        <i data-lucide="share-2" class="icon-sm"></i> Share Memory
+      </button>
+    </div>
+    <button type="button" class="btn btn-secondary btn-full btn-sm" style="margin-top:8px" data-close-modal>Close</button>
+  </div>
+</div>
+{% endblock %}

@@ -109,11 +109,11 @@ def apply_schema():
             """
             SELECT COUNT(*) FROM information_schema.tables
             WHERE table_schema = %s
-              AND table_name IN ('payments', 'food_items', 'food_orders', 'food_order_items')
+              AND table_name IN ('payments', 'food_items', 'food_orders', 'food_order_items', 'movie_reviews', 'user_achievements')
             """,
             (cfg["database"],),
         )
-        all_tables_exist = cur.fetchone()[0] >= 4
+        all_tables_exist = cur.fetchone()[0] >= 6
         if all_tables_exist:
             _ensure_additive_columns(cur, cfg["database"])
             conn.commit()

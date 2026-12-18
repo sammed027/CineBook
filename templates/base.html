@@ -35,6 +35,9 @@
         <a class="nav-link {% if request.endpoint == 'my_bookings' %}active{% endif %}" href="{{ url_for('my_bookings') }}">
           <i data-lucide="ticket" class="icon-sm"></i><span class="hide-xs">My Tickets</span>
         </a>
+        <a class="nav-link {% if request.endpoint == 'memories' %}active{% endif %}" href="{{ url_for('memories') }}">
+          <i data-lucide="award" class="icon-sm"></i><span class="hide-xs">Memories</span>
+        </a>
         <a class="nav-link {% if request.endpoint == 'profile' %}active{% endif %}" href="{{ url_for('profile') }}">
           <i data-lucide="user" class="icon-sm"></i><span class="hide-xs">Profile</span>
         </a>
