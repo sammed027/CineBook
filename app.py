@@ -11,6 +11,7 @@ from flask import (
     redirect,
     render_template,
     request,
+    send_from_directory,
     session,
     url_for,
 )
@@ -45,6 +46,15 @@ from notification_service import (
     notify_inapp_account_update,
     notify_inapp_booking_cancelled,
     notify_inapp_booking_confirmed,
+    notify_inapp_payment_failed,
+    notify_inapp_payment_verified,
+)
+from payment_service import (
+    PaymentError,
+    create_razorpay_order_for_show,
+    get_payment_config,
+    mark_payment_attempt_failed,
+    verify_and_finalize_razorpay_payment,
 )
 
 # =========================================================
@@ -350,6 +360,13 @@ def seat_selection(show_id):
         if v["rows"]
     ]
 
+    raw_pmt = get_payment_config()
+    public_payment_cfg = {
+        "mode": raw_pmt["mode"],
+        "razorpay_enabled": raw_pmt["razorpay_enabled"],
+        "is_test_mode": raw_pmt["is_test_mode"],
+        "key_id": raw_pmt["key_id"] if raw_pmt["razorpay_enabled"] else "",
+    }
     return render_template(
         "seats.html",
         show=show,
@@ -357,6 +374,7 @@ def seat_selection(show_id):
         total_seats=len(raw_seats),
         available_count=available_count,
         fee_pct=float(fee_pct),
+        payment_cfg=public_payment_cfg,
     )
 
 
@@ -683,6 +701,88 @@ def book():
     return redirect(url_for("my_bookings"))
 
 
+@app.route("/api/create-order", methods=["POST"])
+@login_required
+def api_create_order():
+    payload = request.get_json(silent=True) or {}
+    try:
+        show_id = int(payload.get("show_id") or 0)
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid show selection."), 400
+    raw_seats = payload.get("seat_ids") or []
+    try:
+        seat_ids = [int(sid) for sid in raw_seats]
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid seat selection."), 400
+    try:
+        order = create_razorpay_order_for_show(session["user_id"], show_id, seat_ids)
+        return jsonify(order), 200
+    except PaymentError as exc:
+        return jsonify(error=str(exc)), exc.status_code
+
+
+@app.route("/api/verify-payment", methods=["POST"])
+@login_required
+def api_verify_payment():
+    payload = request.get_json(silent=True) or {}
+    try:
+        show_id = int(payload.get("show_id") or 0)
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid show identifier."), 400
+    raw_seats = payload.get("seat_ids") or []
+    try:
+        seat_ids = [int(sid) for sid in raw_seats]
+    except (TypeError, ValueError):
+        return jsonify(error="Invalid seat selection."), 400
+
+    order_id = str(payload.get("razorpay_order_id") or "").strip()
+    payment_id = str(payload.get("razorpay_payment_id") or "").strip()
+    signature = str(payload.get("razorpay_signature") or "").strip()
+
+    try:
+        res = verify_and_finalize_razorpay_payment(
+            session["user_id"],
+            show_id,
+            seat_ids,
+            order_id,
+            payment_id,
+            signature,
+        )
+    except PaymentError as exc:
+        notify_inapp_payment_failed(session["user_id"], reason=str(exc))
+        return jsonify(error=str(exc)), exc.status_code
+
+    if not res.get("already_confirmed"):
+        amount_inr = Decimal(res["amount_paise"]) / Decimal("100")
+        notify_inapp_payment_verified(
+            session["user_id"],
+            res["booking_id"],
+            payment_id,
+            amount_inr,
+            verified=True,
+        )
+        notify_inapp_booking_confirmed(res["booking_id"])
+        notify_booking_confirmed(res["booking_id"], app.secret_key)
+
+    flash(f"Payment verified and booking confirmed! Reference: {res['booking_reference']}", "success")
+    return jsonify(
+        success=True,
+        booking_reference=res["booking_reference"],
+        redirect_url=url_for("my_bookings", highlight=res["booking_reference"]),
+    ), 200
+
+
+@app.route("/api/payment-failed", methods=["POST"])
+@login_required
+def api_payment_failed():
+    payload = request.get_json(silent=True) or {}
+    order_id = str(payload.get("razorpay_order_id") or "").strip()
+    reason = str(payload.get("reason") or "Payment was cancelled or did not complete.").strip()[:240]
+    mark_payment_attempt_failed(session["user_id"], order_id, reason=reason)
+    notify_inapp_payment_failed(session["user_id"], reason=reason)
+    return jsonify(recorded=True), 200
+
+
 # =========================================================
 # MY TICKETS & CANCELLATION (WITH CUTOFF VALIDATION)
 # =========================================================
@@ -868,6 +968,15 @@ def notification_delete(notif_id):
 # HEALTH CHECK
 # =========================================================
 
+@app.route("/favicon.ico")
+def favicon():
+    return send_from_directory(
+        os.path.join(app.root_path, "static"),
+        "favicon.ico",
+        mimetype="image/x-icon",
+    )
+
+
 @app.route("/health")
 def health():
     try:
@@ -882,6 +991,8 @@ def health():
 # =========================================================
 
 def _render_error(code, title, message):
+    if request.path.startswith("/api/"):
+        return jsonify(error=message, code=code), code
     return (
         render_template("error.html", error_code=code, error_title=title, error_message=message),
         code,

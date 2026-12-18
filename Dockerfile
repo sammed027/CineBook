@@ -14,13 +14,11 @@ RUN pip install --no-cache-dir --upgrade pip \
 # Copy application files
 COPY . .
 
-# Prepare writable upload directory and non-root user
+# Prepare writable upload directory and dedicated non-root runtime user
 RUN chmod +x /app/docker-entrypoint.sh \
  && useradd --create-home --shell /usr/sbin/nologin cinebook \
  && mkdir -p /app/static/uploads/posters \
  && chown -R cinebook:cinebook /app/static/uploads /app/docker-entrypoint.sh
-
-USER cinebook
 
 EXPOSE 5050
 

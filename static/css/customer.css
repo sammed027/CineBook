@@ -1299,6 +1299,28 @@ footer {
 .qr-box { display: inline-flex; padding: var(--sp-3); background: #fff; border-radius: var(--r-control); margin: var(--sp-3) auto 6px; }
 .empty { padding: var(--sp-10) var(--sp-6); text-align: center; background: var(--bg-band); border: 1px dashed var(--line-strong); border-radius: var(--r-card); color: var(--ink-secondary); }
 .empty-actions { display: flex; justify-content: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); }
+.empty-state {
+  max-width: 560px;
+  margin: var(--sp-12) auto;
+  padding: var(--sp-10) var(--sp-6);
+  text-align: center;
+  background: var(--bg-band);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+}
+.empty-state h1 { margin: var(--sp-2) 0 var(--sp-3); font-size: clamp(24px, 3vw, 32px); }
+.empty-state .muted { margin: 0 0 var(--sp-6); color: var(--ink-secondary); line-height: 1.6; }
+.filter-pills { display: flex; justify-content: center; gap: var(--sp-3); flex-wrap: wrap; }
+.checkout-error {
+  margin-bottom: var(--sp-4);
+  padding: 10px 12px;
+  border-radius: var(--r-control);
+  background: var(--coral-tint);
+  border: 1px solid rgba(232, 74, 95, 0.35);
+  color: #fecdd3;
+  font-size: 13px;
+  font-weight: 500;
+}
 
 /* Dedicated Notifications Center Page */
 .notif-head-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

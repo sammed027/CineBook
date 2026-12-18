@@ -121,6 +121,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (modalSeats) modalSeats.textContent = selected.map((b) => `${b.dataset.label} (${b.dataset.tier || "Seat"})`).join(", ");
       if (modalFee) modalFee.textContent = fee > 0 ? `₹${fee.toFixed(2)}` : "₹0.00 (Free)";
       if (modalTotal) modalTotal.textContent = `₹${total.toFixed(2)}`;
+      const errEl = document.getElementById("checkout-error");
+      if (errEl) {
+        errEl.style.display = "none";
+        errEl.textContent = "";
+      }
       modal?.classList.add("open");
     };
 
@@ -169,6 +174,128 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (mobileCheckoutBtn && modal) {
       mobileCheckoutBtn.addEventListener("click", openCheckout);
+    }
+
+    const rzpBtn = document.getElementById("razorpay-pay-btn");
+    if (rzpBtn && (bookingForm.dataset.paymentMode === "razorpay_test" || bookingForm.dataset.paymentMode === "razorpay_live")) {
+      const errEl = document.getElementById("checkout-error");
+      const showCheckoutError = (msg) => {
+        if (!errEl) return;
+        errEl.textContent = msg;
+        errEl.style.display = "block";
+      };
+      const resetPayBtn = () => {
+        rzpBtn.disabled = false;
+        rzpBtn.textContent = "Proceed to Pay";
+      };
+
+      rzpBtn.addEventListener("click", async () => {
+        const selectedIds = boxes.filter((b) => b.checked).map((b) => Number(b.value));
+        const showId = Number(bookingForm.querySelector('input[name="show_id"]')?.value || 0);
+        const csrfToken = bookingForm.querySelector('input[name="csrf_token"]')?.value
+          || document.querySelector('meta[name="csrf-token"]')?.content
+          || "";
+        if (!selectedIds.length || !showId) {
+          showCheckoutError("Select at least one seat before proceeding.");
+          return;
+        }
+        if (errEl) {
+          errEl.style.display = "none";
+          errEl.textContent = "";
+        }
+        rzpBtn.disabled = true;
+        rzpBtn.textContent = "Creating Order...";
+
+        try {
+          const orderRes = await fetch("/api/create-order", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+            body: JSON.stringify({ show_id: showId, seat_ids: selectedIds }),
+          });
+          const orderData = await orderRes.json().catch(() => ({}));
+          if (!orderRes.ok || !orderData.order_id) {
+            showCheckoutError(orderData.error || "Unable to initialize payment order. Please try again.");
+            resetPayBtn();
+            return;
+          }
+          if (typeof window.Razorpay !== "function") {
+            showCheckoutError("Razorpay Checkout failed to load. Check your network connection and retry.");
+            resetPayBtn();
+            return;
+          }
+
+          rzpBtn.textContent = "Waiting for Payment...";
+          const options = {
+            key: orderData.key_id || bookingForm.dataset.razorpayKey,
+            amount: orderData.amount,
+            currency: orderData.currency || "INR",
+            name: "CineBook",
+            description: bookingForm.dataset.movieTitle || "Movie Ticket Booking",
+            order_id: orderData.order_id,
+            prefill: {
+              name: bookingForm.dataset.userName || "",
+              email: bookingForm.dataset.userEmail || "",
+            },
+            theme: { color: "#e84a5f" },
+            handler: async (response) => {
+              rzpBtn.textContent = "Verifying Payment...";
+              try {
+                const verifyRes = await fetch("/api/verify-payment", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+                  body: JSON.stringify({
+                    show_id: showId,
+                    seat_ids: selectedIds,
+                    razorpay_order_id: response.razorpay_order_id,
+                    razorpay_payment_id: response.razorpay_payment_id,
+                    razorpay_signature: response.razorpay_signature,
+                  }),
+                });
+                const verifyData = await verifyRes.json().catch(() => ({}));
+                if (verifyRes.ok && verifyData.success && verifyData.redirect_url) {
+                  window.location.assign(verifyData.redirect_url);
+                  return;
+                }
+                showCheckoutError(verifyData.error || "Payment verification failed. Seats were not booked.");
+                resetPayBtn();
+              } catch (_err) {
+                showCheckoutError("Network error while verifying payment. Check My Bookings before retrying.");
+                resetPayBtn();
+              }
+            },
+            modal: {
+              ondismiss: async () => {
+                await fetch("/api/payment-failed", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+                  body: JSON.stringify({
+                    razorpay_order_id: orderData.order_id,
+                    reason: "Payment window closed before completion.",
+                  }),
+                }).catch(() => {});
+                showCheckoutError("Payment cancelled before completion. No seats were charged.");
+                resetPayBtn();
+              },
+            },
+          };
+
+          const rzp = new window.Razorpay(options);
+          rzp.on("payment.failed", async (resp) => {
+            const desc = resp?.error?.description || "Payment was declined by the gateway.";
+            await fetch("/api/payment-failed", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+              body: JSON.stringify({ razorpay_order_id: orderData.order_id, reason: desc }),
+            }).catch(() => {});
+            showCheckoutError(desc);
+            resetPayBtn();
+          });
+          rzp.open();
+        } catch (_err) {
+          showCheckoutError("Unable to reach the payment endpoint. Please retry.");
+          resetPayBtn();
+        }
+      });
     }
 
     updateSeats();

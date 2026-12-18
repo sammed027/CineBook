@@ -23,7 +23,14 @@
   </div>
 </header>
 
-<form method="POST" action="{{ url_for('book') }}" id="booking-form" data-fee-pct="{{ fee_pct }}" data-lock-submit>
+<form method="POST" action="{{ url_for('book') }}" id="booking-form"
+      data-fee-pct="{{ fee_pct }}"
+      data-payment-mode="{{ payment_cfg.mode }}"
+      data-razorpay-key="{{ payment_cfg.key_id }}"
+      data-user-name="{{ current_user or '' }}"
+      data-user-email="{{ current_email or '' }}"
+      data-movie-title="{{ show.title }}"
+      data-lock-submit>
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="show_id" value="{{ show.show_id }}">
 
@@ -151,10 +158,22 @@
   <!-- Simulated Payment & Confirmation Modal -->
   <div class="modal-backdrop" id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-modal-title">
     <div class="modal-box">
-      <div class="modal-kicker">Simulated Demo Checkout</div>
-      <h3 id="checkout-modal-title" class="modal-title">Confirm Booking</h3>
+      <div class="modal-kicker">
+        {% if payment_cfg.razorpay_enabled %}
+          Razorpay {{ "Test Mode" if payment_cfg.is_test_mode else "Secure Checkout" }}
+        {% else %}
+          Simulated Demo Checkout
+        {% endif %}
+      </div>
+      <h3 id="checkout-modal-title" class="modal-title">
+        {{ "Review & Pay" if payment_cfg.razorpay_enabled else "Confirm Booking" }}
+      </h3>
       <p class="muted modal-sub">
-        No real payment is processed. Selected seats will be locked atomically in the database.
+        {% if payment_cfg.razorpay_enabled %}
+          Complete checkout via Razorpay{{ " Test Mode (no real money charged)" if payment_cfg.is_test_mode else "" }}. Seats are locked only after server-side signature verification.
+        {% else %}
+          No real payment is processed. Selected seats will be locked atomically in the database.
+        {% endif %}
       </p>
 
       <div class="modal-details">
@@ -169,11 +188,19 @@
         </div>
       </div>
 
+      <div id="checkout-error" class="checkout-error" role="alert" style="display:none"></div>
       <div class="two-col">
         <button type="button" class="btn btn-secondary" data-close-modal>Go Back</button>
-        <button type="submit" class="btn btn-primary">Confirm Booking</button>
+        {% if payment_cfg.razorpay_enabled %}
+          <button type="button" class="btn btn-primary" id="razorpay-pay-btn">Proceed to Pay</button>
+        {% else %}
+          <button type="submit" class="btn btn-primary">Confirm Booking</button>
+        {% endif %}
       </div>
     </div>
   </div>
 </form>
+{% if payment_cfg.razorpay_enabled %}
+  <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+{% endif %}
 {% endblock %}

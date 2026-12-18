@@ -3,3 +3,4 @@ mysql-connector-python>=8.3
 Werkzeug>=3.0
 gunicorn>=22.0
 python-dotenv>=1.0
+razorpay>=2.0

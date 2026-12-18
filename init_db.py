@@ -106,7 +106,7 @@ def apply_schema():
         conn = mysql.connector.connect(**cfg)
         cur = conn.cursor()
         cur.execute(
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = %s AND table_name = 'notifications'",
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = %s AND table_name = 'payments'",
             (cfg["database"],),
         )
         exists = cur.fetchone()[0] > 0

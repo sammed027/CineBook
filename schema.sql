@@ -146,6 +146,28 @@ CREATE TABLE IF NOT EXISTS notifications (
   INDEX idx_notif_user_date (user_id, created_at)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS payments (
+  payment_id INT AUTO_INCREMENT PRIMARY KEY,
+  booking_id INT NULL,
+  user_id INT NOT NULL,
+  show_id INT NOT NULL,
+  mode ENUM('simulated','razorpay_test','razorpay_live') NOT NULL DEFAULT 'simulated',
+  razorpay_order_id VARCHAR(64) NOT NULL UNIQUE,
+  razorpay_payment_id VARCHAR(64) NULL UNIQUE,
+  amount_paise INT NOT NULL,
+  currency VARCHAR(10) NOT NULL DEFAULT 'INR',
+  status ENUM('Created','Pending','Successful','Failed','Cancelled') NOT NULL DEFAULT 'Created',
+  verified_signature TINYINT(1) NOT NULL DEFAULT 0,
+  failure_reason VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE SET NULL,
+  FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+  FOREIGN KEY (show_id) REFERENCES shows(show_id),
+  INDEX idx_payments_user_status (user_id, status),
+  INDEX idx_payments_booking (booking_id)
+) ENGINE=InnoDB;
+
 -- Theatres & Screens
 INSERT INTO theatres(name,location,amenities)
 SELECT 'CineMax Central','Gokul Road, Hubballi','IMAX Laser · Dolby Atmos · M-Ticket'
