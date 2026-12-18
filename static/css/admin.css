@@ -918,12 +918,41 @@ textarea.form-control { height: auto; resize: vertical; }
   color: var(--adm-ink);
 }
 
+.admin-verify-row {
+  display: grid;
+  grid-template-columns: 280px 1fr auto;
+  gap: var(--sp-3);
+  align-items: end;
+}
+.admin-verify-row .form-group { margin-bottom: 0; }
+.verify-result-box {
+  margin-top: var(--sp-4);
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--adm-border);
+  font-size: 13px;
+}
+.verify-result-box.is-ok {
+  background: #f0fdf4;
+  border-color: #86efac;
+  color: #166534;
+}
+.verify-result-box.is-err {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.verify-res-title { font-weight: 700; margin-bottom: 4px; }
+.verify-res-meta { font-size: 12px; opacity: 0.9; margin-bottom: 6px; }
+.verify-res-items { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+
 /* =========================================================
    RESPONSIVE RULES (1440 / 1280 / 768 / 390)
    ========================================================= */
 
 @media (max-width: 1260px) {
   .admin-split { grid-template-columns: 1fr; }
+  .admin-verify-row { grid-template-columns: 1fr; align-items: stretch; }
 }
 
 @media (max-width: 1120px) {

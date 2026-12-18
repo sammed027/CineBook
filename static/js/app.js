@@ -559,6 +559,24 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   const ticketModal = document.getElementById("eticket-modal");
+  // Shared QR renderer helper for Ticket QR & Food Pickup QR
+  const renderQrPass = (containerId, payloadText, fallbackText) => {
+    const qrContainer = document.getElementById(containerId);
+    if (!qrContainer) return;
+    qrContainer.innerHTML = "";
+    if (window.QRCode) {
+      new window.QRCode(qrContainer, {
+        text: payloadText || fallbackText,
+        width: 132,
+        height: 132,
+        colorDark: "#090d16",
+        colorLight: "#ffffff",
+      });
+    } else {
+      qrContainer.textContent = fallbackText;
+    }
+  };
+
   if (ticketModal) {
     document.querySelectorAll("[data-open-ticket]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -581,24 +599,106 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         document.getElementById("congrats-modal")?.classList.remove("open");
 
-        const qrContainer = document.getElementById("tk-qr");
-        if (qrContainer) {
-          qrContainer.innerHTML = "";
-          if (window.QRCode) {
-            new window.QRCode(qrContainer, {
-              text: btn.dataset.qr || btn.dataset.ref,
-              width: 128,
-              height: 128,
-              colorDark: "#090d16",
-              colorLight: "#ffffff",
-            });
-          } else {
-            qrContainer.textContent = btn.dataset.ref;
-          }
-        }
+        renderQrPass("tk-qr", btn.dataset.qr, btn.dataset.ref);
         ticketModal.classList.add("open");
       });
     });
+  }
+
+  // 6b. Food Pickup QR Pass Modal
+  const foodQrModal = document.getElementById("food-qr-modal");
+  if (foodQrModal) {
+    document.querySelectorAll("[data-open-food-qr]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ref = btn.dataset.foodRef || "";
+        const st = btn.dataset.status || "Pending";
+        document.getElementById("fqr-ref").textContent = ref;
+        document.getElementById("fqr-theatre").textContent = `${btn.dataset.theatre || "Theatre"} Counter`;
+        document.getElementById("fqr-show").textContent = `${btn.dataset.movie || ""} · ${btn.dataset.time || ""}`;
+        document.getElementById("fqr-items").textContent = btn.dataset.items || "—";
+        document.getElementById("fqr-code").textContent = btn.dataset.foodQr || ref;
+        const stPill = document.getElementById("fqr-status-pill");
+        if (stPill) {
+          stPill.textContent = st;
+          stPill.className = `food-status-tag food-st-${st.toLowerCase().replace(/\s+/g, "-")}`;
+        }
+        renderQrPass("fqr-qr", btn.dataset.foodQr, ref);
+        foodQrModal.classList.add("open");
+      });
+    });
+  }
+
+  // 6c. Live Food Order Preparation Tracker & Polling (/api/food-orders/<ref>/status)
+  const trackers = [...document.querySelectorAll("[data-food-tracker]")];
+  if (trackers.length) {
+    const STAGE_ORDER = ["Pending", "Preparing", "Ready for Pickup", "Collected"];
+    const readyToast = document.getElementById("food-ready-toast");
+
+    const paintTracker = (trackerEl, status) => {
+      const idx = STAGE_ORDER.indexOf(status);
+      const ref = trackerEl.dataset.foodTracker;
+      trackerEl.dataset.foodStatus = status;
+
+      trackerEl.querySelectorAll("[data-tracker-step]").forEach((stepEl, i) => {
+        stepEl.classList.toggle("is-done", idx >= 0 && i < idx);
+        stepEl.classList.toggle("is-current", i === idx);
+        stepEl.classList.toggle("is-ready", status === "Ready for Pickup" && i === idx);
+      });
+
+      const badge = document.getElementById(`food-badge-${ref}`);
+      if (badge) {
+        badge.textContent = status;
+        badge.className = `food-status-tag food-st-${status.toLowerCase().replace(/\s+/g, "-")}`;
+      }
+      const qrBtn = document.getElementById(`food-qr-btn-${ref}`);
+      if (qrBtn) {
+        qrBtn.dataset.status = status;
+        if (status === "Cancelled") qrBtn.style.display = "none";
+      }
+    };
+
+    const showReadyBanner = (ref, theatreName) => {
+      if (!readyToast) return;
+      readyToast.textContent = `Snacks Ready for Pickup! Order ${ref} is ready at ${theatreName || "theatre"} counter. Present your Food Pickup QR code.`;
+      readyToast.style.display = "flex";
+    };
+
+    trackers.forEach((tr) => paintTracker(tr, tr.dataset.foodStatus || "Pending"));
+
+    const hasActiveTrackers = () => trackers.some((tr) => {
+      const st = tr.dataset.foodStatus;
+      return st !== "Collected" && st !== "Cancelled";
+    });
+
+    const pollTrackerStatuses = async () => {
+      if (document.hidden) return;
+      for (const tr of trackers) {
+        const prev = tr.dataset.foodStatus || "Pending";
+        if (prev === "Collected" || prev === "Cancelled") continue;
+        const ref = tr.dataset.foodTracker;
+        try {
+          const res = await fetch(`/api/food-orders/${encodeURIComponent(ref)}/status`, {
+            headers: { "X-Requested-With": "fetch" },
+          });
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (data.status && data.status !== prev) {
+            paintTracker(tr, data.status);
+            if (data.status === "Ready for Pickup" && (prev === "Pending" || prev === "Preparing")) {
+              showReadyBanner(ref, data.theatre_name || tr.dataset.foodTheatre);
+            }
+          }
+        } catch (_err) {
+          // Non-fatal network glitch; next poll retries cleanly
+        }
+      }
+      if (!hasActiveTrackers()) clearInterval(pollTimer);
+    };
+
+    let pollTimer = null;
+    if (hasActiveTrackers()) {
+      pollTimer = setInterval(pollTrackerStatuses, 8000);
+    }
   }
 
   // 7. Admin Sidebar Mobile Toggle + Backdrop + Close + Esc

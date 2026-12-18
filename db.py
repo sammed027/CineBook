@@ -220,3 +220,15 @@ def ticket_hmac_signature(booking_reference, show_id, secret_key):
     """Generate a compact HMAC verification token for digital M-Ticket QR codes."""
     msg = f"{booking_reference}:{show_id}".encode("utf-8")
     return hmac.new(secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:12].upper()
+
+
+def food_qr_signature(food_order_reference, show_id, secret_key):
+    """Generate a 16-char HMAC-SHA256 verification token scoped to food_order_reference and show_id."""
+    msg = f"FOOD:{food_order_reference}:{show_id}".encode("utf-8")
+    return hmac.new(secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()[:16].upper()
+
+
+def build_food_qr_payload(food_order_reference, show_id, secret_key):
+    """Build signed QR payload string CINEFOOD|<ref>|<show_id>|<hmac16>."""
+    sig = food_qr_signature(food_order_reference, show_id, secret_key)
+    return f"CINEFOOD|{food_order_reference}|{int(show_id)}|{sig}"

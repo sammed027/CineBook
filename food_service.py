@@ -7,13 +7,21 @@ Single source of truth for:
 - Idempotent transactional food order persistence linked to ticket bookings
 - Batch loading food orders for customer history and admin workflows
 """
+import hmac
 import json
 import uuid
 from decimal import Decimal
 
 from mysql.connector import Error
 
-from db import get_db, get_settings, query_all
+from db import (
+    build_food_qr_payload,
+    food_qr_signature,
+    get_db,
+    get_settings,
+    query_all,
+    query_one,
+)
 
 FOOD_CATEGORIES = (
     "Popcorn",
@@ -288,7 +296,7 @@ def create_food_order_for_booking(cur, booking_id, user_id, theatre_id, show_id,
     return food_ref
 
 
-def fetch_food_orders_for_bookings(booking_ids):
+def fetch_food_orders_for_bookings(booking_ids, secret_key=None):
     """Batch-fetch food orders and line items keyed by booking_id (avoids N+1 queries)."""
     clean_ids = sorted({int(bid) for bid in (booking_ids or []) if bid})
     if not clean_ids:
@@ -299,7 +307,9 @@ def fetch_food_orders_for_bookings(booking_ids):
         f"""
         SELECT
             fo.food_order_id, fo.food_order_reference, fo.booking_id,
-            fo.total_food_amount, fo.food_tax_amount, fo.status, fo.created_at,
+            fo.theatre_id, fo.show_id,
+            fo.total_food_amount, fo.food_tax_amount, fo.status,
+            fo.prep_updated_at, fo.collected_at, fo.created_at,
             th.name AS theatre_name
         FROM food_orders fo
         JOIN theatres th ON th.theatre_id = fo.theatre_id
@@ -332,5 +342,182 @@ def fetch_food_orders_for_bookings(booking_ids):
         d = dict(o)
         d["items"] = by_order.get(d["food_order_id"], [])
         d["total_with_tax"] = Decimal(str(d["total_food_amount"])) + Decimal(str(d["food_tax_amount"] or 0))
+        if secret_key:
+            d["qr_payload"] = build_food_qr_payload(d["food_order_reference"], d["show_id"], secret_key)
         by_booking[d["booking_id"]] = d
     return by_booking
+
+
+def get_food_order_status_for_user(food_ref, user_id):
+    """Fetch status snapshot for a single food order strictly scoped to owning user_id."""
+    clean_ref = str(food_ref or "").strip().upper()
+    if not clean_ref or not user_id:
+        return None
+    row = query_one(
+        """
+        SELECT
+            fo.food_order_reference, fo.status, fo.show_id,
+            fo.prep_updated_at, fo.collected_at, fo.updated_at,
+            b.status AS booking_status, th.name AS theatre_name
+        FROM food_orders fo
+        JOIN bookings b ON b.booking_id = fo.booking_id
+        JOIN theatres th ON th.theatre_id = fo.theatre_id
+        WHERE fo.food_order_reference = %s
+          AND fo.user_id = %s
+        """,
+        (clean_ref, user_id),
+    )
+    if not row:
+        return None
+    stamp = row["collected_at"] or row["prep_updated_at"] or row["updated_at"]
+    return {
+        "reference": row["food_order_reference"],
+        "status": row["status"],
+        "booking_status": row["booking_status"],
+        "theatre_name": row["theatre_name"],
+        "updated_at": stamp.strftime("%I:%M %p") if stamp else None,
+        "collected_at": row["collected_at"].strftime("%d %b, %I:%M %p") if row["collected_at"] else None,
+    }
+
+
+def verify_and_collect_food_order(qr_payload, selected_theatre_id, secret_key):
+    """
+    Validate HMAC-signed Food Pickup QR (`CINEFOOD|<ref>|<show_id>|<sig16>`),
+    verify theatre counter ownership and non-cancelled booking, prevent duplicate
+    collection, and atomically mark status='Collected'.
+    Returns (ok: bool, status_code: int, message: str, details: dict|None).
+    """
+    raw = str(qr_payload or "").strip()
+    parts = raw.split("|")
+    if len(parts) != 4 or parts[0] != "CINEFOOD":
+        return False, 400, "Invalid QR format. Expected CINEFOOD|<order_ref>|<show_id>|<signature>.", None
+
+    _, food_ref, show_str, provided_sig = parts
+    food_ref = food_ref.strip().upper()
+    provided_sig = provided_sig.strip().upper()
+    try:
+        parsed_show_id = int(show_str)
+    except (TypeError, ValueError):
+        return False, 400, "Invalid show identifier embedded in Food QR code.", None
+
+    if not food_ref or not provided_sig:
+        return False, 400, "Incomplete Food Pickup QR payload.", None
+
+    expected_sig = food_qr_signature(food_ref, parsed_show_id, secret_key)
+    if not hmac.compare_digest(expected_sig, provided_sig):
+        return False, 400, "Security verification failed: invalid or tampered Food Pickup QR code.", None
+
+    if not selected_theatre_id:
+        return False, 400, "Select the counter theatre before scanning a pickup QR code.", None
+
+    conn = get_db()
+    try:
+        conn.start_transaction()
+        cur = conn.cursor(dictionary=True)
+        cur.execute(
+            """
+            SELECT
+                fo.*, b.booking_reference, b.status AS booking_status,
+                u.name AS customer_name, u.email AS customer_email,
+                th.name AS theatre_name, m.title AS movie_title, sh.start_time
+            FROM food_orders fo
+            JOIN bookings b ON b.booking_id = fo.booking_id
+            JOIN users u ON u.user_id = fo.user_id
+            JOIN theatres th ON th.theatre_id = fo.theatre_id
+            JOIN shows sh ON sh.show_id = fo.show_id
+            JOIN movies m ON m.movie_id = sh.movie_id
+            WHERE fo.food_order_reference = %s
+            FOR UPDATE
+            """,
+            (food_ref,),
+        )
+        fo = cur.fetchone()
+        if not fo:
+            conn.rollback()
+            return False, 404, f"Food order {food_ref} was not found.", None
+
+        if int(fo["show_id"]) != parsed_show_id:
+            conn.rollback()
+            return False, 400, "Food QR show reference does not match order record.", None
+
+        if (fo["booking_status"] or "").lower() != "confirmed" or fo["status"] == "Cancelled":
+            conn.rollback()
+            return False, 400, f"Order {food_ref} is cancelled and cannot be handed over.", None
+
+        if int(fo["theatre_id"]) != int(selected_theatre_id):
+            conn.rollback()
+            return (
+                False,
+                403,
+                f"Wrong theatre counter! Order {food_ref} belongs to {fo['theatre_name']}.",
+                None,
+            )
+
+        cur.execute(
+            """
+            SELECT item_name, selected_size, quantity, line_total
+            FROM food_order_items
+            WHERE food_order_id = %s
+            ORDER BY food_order_item_id ASC
+            """,
+            (fo["food_order_id"],),
+        )
+        items = cur.fetchall()
+
+        if fo["status"] == "Collected":
+            when = fo["collected_at"].strftime("%d %b %Y, %I:%M %p") if fo["collected_at"] else "earlier"
+            conn.rollback()
+            return (
+                False,
+                409,
+                f"Duplicate pickup blocked: order {food_ref} was already collected ({when}).",
+                {
+                    "reference": fo["food_order_reference"],
+                    "booking_reference": fo["booking_reference"],
+                    "customer_name": fo["customer_name"],
+                    "theatre_name": fo["theatre_name"],
+                    "movie_title": fo["movie_title"],
+                    "status": "Collected",
+                    "items": [dict(i) for i in items],
+                },
+            )
+
+        cur.execute(
+            """
+            UPDATE food_orders
+            SET status = 'Collected',
+                collected_at = NOW(),
+                prep_updated_at = NOW()
+            WHERE food_order_id = %s
+            """,
+            (fo["food_order_id"],),
+        )
+        conn.commit()
+        return (
+            True,
+            200,
+            f"Verified! Hand over snacks for {fo['food_order_reference']} ({fo['customer_name']}).",
+            {
+                "reference": fo["food_order_reference"],
+                "booking_reference": fo["booking_reference"],
+                "customer_name": fo["customer_name"],
+                "theatre_name": fo["theatre_name"],
+                "movie_title": fo["movie_title"],
+                "showtime": fo["start_time"].strftime("%d %b · %I:%M %p"),
+                "status": "Collected",
+                "items": [
+                    {
+                        "item_name": i["item_name"],
+                        "selected_size": i["selected_size"],
+                        "quantity": int(i["quantity"]),
+                        "line_total": float(i["line_total"]),
+                    }
+                    for i in items
+                ],
+            },
+        )
+    except Error:
+        conn.rollback()
+        return False, 500, "Could not complete pickup verification due to a database error.", None
+    finally:
+        conn.close()

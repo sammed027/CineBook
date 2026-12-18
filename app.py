@@ -61,6 +61,7 @@ from food_service import (
     create_food_order_for_booking,
     fetch_food_orders_for_bookings,
     get_active_food_menu,
+    get_food_order_status_for_user,
 )
 
 # =========================================================
@@ -903,7 +904,10 @@ def my_bookings():
         ORDER BY b.booked_at DESC
     """, (session["user_id"],))
 
-    food_map = fetch_food_orders_for_bookings([b["booking_id"] for b in bookings])
+    food_map = fetch_food_orders_for_bookings(
+        [b["booking_id"] for b in bookings],
+        secret_key=app.secret_key,
+    )
 
     now = datetime.now()
     cutoff_delta = timedelta(minutes=cutoff_minutes)
@@ -937,6 +941,15 @@ def my_bookings():
         celebrate_booking=celebrate_booking,
         cutoff_minutes=cutoff_minutes,
     )
+
+
+@app.route("/api/food-orders/<string:food_ref>/status")
+@login_required
+def api_food_order_status(food_ref):
+    info = get_food_order_status_for_user(food_ref, session["user_id"])
+    if not info:
+        return jsonify(error="Food order not found."), 404
+    return jsonify(info), 200
 
 
 @app.route("/cancel/<int:booking_id>", methods=["POST"])

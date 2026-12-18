@@ -30,8 +30,13 @@ from db import (
 )
 from security import admin_required, save_uploaded_image, save_uploaded_poster
 from email_service import notify_booking_cancelled
-from food_service import FOOD_CATEGORIES, FOOD_ORDER_STATUSES, fetch_food_orders_for_bookings
-from notification_service import notify_inapp_booking_cancelled
+from food_service import (
+    FOOD_CATEGORIES,
+    FOOD_ORDER_STATUSES,
+    fetch_food_orders_for_bookings,
+    verify_and_collect_food_order,
+)
+from notification_service import create_notification, notify_inapp_booking_cancelled
 
 admin_bp = Blueprint("admin_bp", __name__, url_prefix="/admin")
 
@@ -1503,6 +1508,8 @@ def food_management():
             (SELECT COALESCE(SUM(total_food_amount + food_tax_amount), 0) FROM food_orders WHERE status != 'Cancelled') AS food_revenue
     """)
 
+    theatres = query_all("SELECT theatre_id, name, location FROM theatres ORDER BY name ASC")
+
     return render_template(
         "admin/food.html",
         active_nav="food",
@@ -1514,6 +1521,7 @@ def food_management():
         order_statuses=FOOD_ORDER_STATUSES,
         menu_items=menu_items,
         food_orders=food_orders,
+        theatres=theatres,
         stats=stats,
     )
 
@@ -1630,9 +1638,30 @@ def update_food_order_status(food_order_id):
         flash("Invalid food order status.", "danger")
         return redirect(url_for("admin_bp.food_management", tab="orders"))
     conn = get_db()
+    notify_ctx = None
     try:
-        cur = conn.cursor()
-        cur.execute("UPDATE food_orders SET status = %s WHERE food_order_id = %s", (new_status, food_order_id))
+        cur = conn.cursor(dictionary=True)
+        if new_status == "Collected":
+            cur.execute(
+                "UPDATE food_orders SET status = %s, prep_updated_at = NOW(), collected_at = COALESCE(collected_at, NOW()) WHERE food_order_id = %s",
+                (new_status, food_order_id),
+            )
+        else:
+            cur.execute(
+                "UPDATE food_orders SET status = %s, prep_updated_at = NOW() WHERE food_order_id = %s",
+                (new_status, food_order_id),
+            )
+        if new_status == "Ready for Pickup":
+            cur.execute(
+                """
+                SELECT fo.user_id, fo.booking_id, fo.food_order_reference, th.name AS theatre_name
+                FROM food_orders fo
+                JOIN theatres th ON th.theatre_id = fo.theatre_id
+                WHERE fo.food_order_id = %s
+                """,
+                (food_order_id,),
+            )
+            notify_ctx = cur.fetchone()
         conn.commit()
         flash(f'Food order updated to "{new_status}".', "success")
     except Error:
@@ -1640,4 +1669,33 @@ def update_food_order_status(food_order_id):
         flash("Could not update food order status.", "danger")
     finally:
         conn.close()
+
+    if notify_ctx:
+        create_notification(
+            user_id=notify_ctx["user_id"],
+            title=f"Snacks Ready for Pickup: {notify_ctx['food_order_reference']}",
+            message=f"Your order {notify_ctx['food_order_reference']} is ready at {notify_ctx['theatre_name']}. Present your Food Pickup QR code at the counter.",
+            notification_type="account_update",
+            related_booking_id=notify_ctx["booking_id"],
+            event_key=f"food_ready:{food_order_id}",
+        )
+    return redirect(url_for("admin_bp.food_management", tab="orders"))
+
+
+@admin_bp.route("/food/verify-pickup", methods=["POST"])
+@admin_required
+def verify_food_pickup():
+    payload = request.get_json(silent=True) or {}
+    qr_code = (request.form.get("qr_payload") or payload.get("qr_payload") or "").strip()
+    try:
+        theatre_id = request.form.get("theatre_id", type=int) or int(payload.get("theatre_id") or 0)
+    except (TypeError, ValueError):
+        theatre_id = 0
+
+    ok, code, msg, details = verify_and_collect_food_order(qr_code, theatre_id, current_app.secret_key)
+    is_fetch = request.headers.get("X-Requested-With") == "fetch" or request.is_json
+    if is_fetch:
+        return jsonify(ok=ok, message=msg, details=details), code
+
+    flash(msg, "success" if ok else "danger")
     return redirect(url_for("admin_bp.food_management", tab="orders"))

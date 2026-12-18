@@ -281,6 +281,42 @@
 </div>
 
 {% else %}
+<div class="panel mb-section" id="pickup-verify-panel">
+  <div class="panel-head">
+    <div>
+      <div class="eyebrow">Smart Theatre Counter</div>
+      <h3>Verify Customer Food Pickup QR</h3>
+      <span class="panel-sub">Verify HMAC-signed QR pass, match theatre counter, prevent duplicate pickup, and mark Collected.</span>
+    </div>
+  </div>
+
+  <form id="verify-pickup-form" method="POST" action="{{ url_for('admin_bp.verify_food_pickup') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="admin-verify-row">
+      <div class="form-group">
+        <label for="vp-theatre">Counter Theatre *</label>
+        <select class="form-control" id="vp-theatre" name="theatre_id" required>
+          {% for th in theatres %}
+            <option value="{{ th.theatre_id }}">{{ th.name }} ({{ th.location }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="vp-qr">Food Pickup QR Code *</label>
+        <input class="form-control mono" id="vp-qr" name="qr_payload" required
+               placeholder="Scan or paste: CINEFOOD|CBF...|1|HMAC...">
+      </div>
+      <div class="admin-verify-actions">
+        <button type="submit" class="btn btn-primary" id="vp-submit-btn">
+          <i data-lucide="qr-code" class="icon-sm"></i> Verify &amp; Collect
+        </button>
+      </div>
+    </div>
+  </form>
+
+  <div id="vp-result-box" class="verify-result-box" style="display:none" role="status" aria-live="polite"></div>
+</div>
+
 <div class="table-card">
   <div class="table-head">
     <div>
@@ -376,6 +412,59 @@ function openEditFoodModal(item) {
   document.getElementById("ef-active").value = item.is_active ? "1" : "0";
   document.getElementById("ef-img-url").value = item.image_url || "";
   document.getElementById("edit-food-modal").classList.add("open");
+}
+
+const vpForm = document.getElementById("verify-pickup-form");
+if (vpForm) {
+  const vpResult = document.getElementById("vp-result-box");
+  const vpBtn = document.getElementById("vp-submit-btn");
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  vpForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const csrf = vpForm.querySelector('input[name="csrf_token"]')?.value || "";
+    const theatreId = Number(document.getElementById("vp-theatre")?.value || 0);
+    const qrPayload = document.getElementById("vp-qr")?.value.trim() || "";
+    if (!qrPayload) return;
+
+    vpBtn.disabled = true;
+    vpBtn.textContent = "Verifying...";
+    try {
+      const res = await fetch(vpForm.action, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          "X-Requested-With": "fetch",
+        },
+        body: JSON.stringify({ theatre_id: theatreId, qr_payload: qrPayload }),
+      });
+      const data = await res.json().catch(() => ({ ok: false, message: "Invalid server response." }));
+      vpResult.style.display = "block";
+      vpResult.className = `verify-result-box ${data.ok ? "is-ok" : "is-err"}`;
+      if (data.ok && data.details) {
+        const itemsHtml = (data.details.items || [])
+          .map((i) => `<li><strong>${esc(i.item_name)}</strong>${i.selected_size !== "Regular" ? ` (${esc(i.selected_size)})` : ""} × ${i.quantity}</li>`)
+          .join("");
+        vpResult.innerHTML = `
+          <div class="verify-res-title">${esc(data.message)}</div>
+          <div class="verify-res-meta">${esc(data.details.theatre_name)} · ${esc(data.details.movie_title)} (${esc(data.details.showtime)}) · Booking ${esc(data.details.booking_reference)}</div>
+          <ul class="verify-res-items">${itemsHtml}</ul>
+        `;
+        document.getElementById("vp-qr").value = "";
+      } else {
+        vpResult.innerHTML = `<div class="verify-res-title">${esc(data.message || "Verification failed.")}</div>`;
+      }
+    } catch (_err) {
+      vpResult.style.display = "block";
+      vpResult.className = "verify-result-box is-err";
+      vpResult.textContent = "Network error while verifying pickup QR.";
+    } finally {
+      vpBtn.disabled = false;
+      vpBtn.innerHTML = '<i data-lucide="qr-code" class="icon-sm"></i> Verify &amp; Collect';
+      if (window.lucide) window.lucide.createIcons();
+    }
+  });
 }
 </script>
 {% endblock %}

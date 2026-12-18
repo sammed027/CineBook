@@ -10,6 +10,8 @@
   <a class="btn btn-primary btn-sm" href="{{ url_for('index') }}">Book Another Movie</a>
 </header>
 
+<div id="food-ready-toast" class="food-ready-toast" style="display:none" role="status" aria-live="polite"></div>
+
 <div class="tab-strip" role="tablist" aria-label="Ticket categories">
   <button type="button" class="tab-btn active" data-tab="upcoming">Upcoming ({{ upcoming|length }})</button>
   <button type="button" class="tab-btn" data-tab="completed">Completed ({{ completed|length }})</button>
@@ -52,22 +54,39 @@
           </dl>
 
           {% if b.food_order %}
-          <div class="eticket-food-box">
+          {% set fo = b.food_order %}
+          <div class="eticket-food-box" data-food-card="{{ fo.food_order_reference }}">
             <div class="eticket-food-head">
               <span class="eticket-food-title">
                 <i data-lucide="utensils" class="icon-xs"></i> Theatre Counter Snacks
               </span>
-              <span class="mono eticket-food-ref">{{ b.food_order.food_order_reference }}</span>
-              <span class="food-status-tag food-st-{{ b.food_order.status|lower|replace(' ', '-') }}">{{ b.food_order.status }}</span>
+              <span class="mono eticket-food-ref">{{ fo.food_order_reference }}</span>
+              <span id="food-badge-{{ fo.food_order_reference }}"
+                    class="food-status-tag food-st-{{ fo.status|lower|replace(' ', '-') }}">{{ fo.status }}</span>
             </div>
             <p class="eticket-food-items">
-              {% for fi in b.food_order['items'] %}
+              {% for fi in fo['items'] %}
                 {{ fi.item_name }}{% if fi.selected_size != 'Regular' %} ({{ fi.selected_size }}){% endif %} × {{ fi.quantity }}{% if not loop.last %} · {% endif %}
               {% endfor %}
             </p>
             <p class="eticket-food-note">
               Tickets ₹{{ '%.2f'|format(b.ticket_amount or b.total_amount) }} + Snacks ₹{{ '%.2f'|format(b.food_amount) }} + Taxes ₹{{ '%.2f'|format(b.tax_amount) }} · Collect at {{ b.theatre_name }} counter
             </p>
+
+            {% if b.status == 'Confirmed' and fo.status != 'Cancelled' %}
+            <div class="food-tracker"
+                 data-food-tracker="{{ fo.food_order_reference }}"
+                 data-food-status="{{ fo.status }}"
+                 data-food-theatre="{{ b.theatre_name }}"
+                 aria-label="Live snack preparation tracker">
+              {% for step_name in ['Pending', 'Preparing', 'Ready for Pickup', 'Collected'] %}
+              <div class="tracker-step" data-tracker-step="{{ step_name }}">
+                <span class="tracker-dot" aria-hidden="true"></span>
+                <span class="tracker-label">{{ step_name }}</span>
+              </div>
+              {% endfor %}
+            </div>
+            {% endif %}
           </div>
           {% endif %}
         </div>
@@ -96,6 +115,23 @@
             >
               <i data-lucide="qr-code" class="icon-sm"></i> View M-Ticket
             </button>
+            {% if b.food_order and b.food_order.status != 'Cancelled' %}
+            <button
+              type="button"
+              class="btn btn-food-qr btn-sm btn-full"
+              id="food-qr-btn-{{ b.food_order.food_order_reference }}"
+              data-open-food-qr
+              data-food-ref="{{ b.food_order.food_order_reference }}"
+              data-food-qr="{{ b.food_order.qr_payload }}"
+              data-theatre="{{ b.theatre_name }}"
+              data-movie="{{ b.title }}"
+              data-time="{{ b.start_time.strftime('%a, %d %b %Y · %I:%M %p') }}"
+              data-status="{{ b.food_order.status }}"
+              data-items="{% for fi in b.food_order['items'] %}{{ fi.item_name }}{% if fi.selected_size != 'Regular' %} ({{ fi.selected_size }}){% endif %} × {{ fi.quantity }}{% if not loop.last %}, {% endif %}{% endfor %}"
+            >
+              <i data-lucide="utensils" class="icon-sm"></i> Food Pickup QR
+            </button>
+            {% endif %}
             {% endif %}
 
             {% if b.can_cancel %}
@@ -156,6 +192,32 @@
         <strong id="tk-food" class="summary-strong">—</strong>
       </div>
       <div class="summary-line"><span>Paid</span><strong id="tk-amount" class="summary-strong mono">₹0.00</strong></div>
+    </div>
+
+    <button type="button" class="btn btn-primary btn-full" data-close-modal>Done</button>
+  </div>
+</div>
+
+<!-- Counter Food Pickup QR Modal -->
+<div class="modal-backdrop" id="food-qr-modal" role="dialog" aria-modal="true" aria-labelledby="fqr-title">
+  <div class="modal-box modal-ticket">
+    <div class="ticket-modal-head">
+      <span class="modal-kicker">Smart Theatre Counter</span>
+      <span id="fqr-status-pill" class="food-status-tag">Pending</span>
+    </div>
+    <h3 id="fqr-title" class="ticket-modal-title">Food Pickup Pass</h3>
+    <p id="fqr-theatre" class="muted ticket-modal-venue">Theatre Counter</p>
+
+    <div class="qr-box">
+      <div id="fqr-qr"></div>
+    </div>
+    <p class="ticket-qr-note">Show this HMAC-signed pass at the snacks counter for pickup</p>
+
+    <div class="modal-details">
+      <div class="summary-line"><span>Food Order Ref</span><strong id="fqr-ref" class="summary-strong mono">CBF000</strong></div>
+      <div class="summary-line"><span>Movie &amp; Show</span><strong id="fqr-show" class="summary-strong">—</strong></div>
+      <div class="summary-line"><span>Items</span><strong id="fqr-items" class="summary-strong">—</strong></div>
+      <div class="summary-line"><span>Verify Code</span><code id="fqr-code" class="mono text-xs">—</code></div>
     </div>
 
     <button type="button" class="btn btn-primary btn-full" data-close-modal>Done</button>

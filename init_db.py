@@ -165,6 +165,8 @@ def _ensure_additive_columns(cur, db_name):
         ("bookings", "food_amount", "ALTER TABLE bookings ADD COLUMN food_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER ticket_amount"),
         ("bookings", "tax_amount", "ALTER TABLE bookings ADD COLUMN tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER food_amount"),
         ("payments", "food_payload_json", "ALTER TABLE payments ADD COLUMN food_payload_json TEXT NULL AFTER failure_reason"),
+        ("food_orders", "prep_updated_at", "ALTER TABLE food_orders ADD COLUMN prep_updated_at DATETIME NULL AFTER status"),
+        ("food_orders", "collected_at", "ALTER TABLE food_orders ADD COLUMN collected_at DATETIME NULL AFTER prep_updated_at"),
     ]
     for tbl, col, ddl in additions:
         cur.execute(

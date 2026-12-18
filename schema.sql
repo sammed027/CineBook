@@ -203,6 +203,8 @@ CREATE TABLE IF NOT EXISTS food_orders (
   total_food_amount DECIMAL(10,2) NOT NULL,
   food_tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
   status ENUM('Pending','Preparing','Ready for Pickup','Collected','Cancelled') NOT NULL DEFAULT 'Pending',
+  prep_updated_at DATETIME NULL,
+  collected_at DATETIME NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   FOREIGN KEY (booking_id) REFERENCES bookings(booking_id) ON DELETE CASCADE,
