@@ -42,6 +42,12 @@ def get_db_config():
                 password = unquote(parsed.password)
             if parsed.path and parsed.path.strip("/"):
                 database = parsed.path.strip("/")
+    elif os.getenv("MYSQLHOST"):
+        host = os.getenv("MYSQLHOST", host).strip()
+        port = int(os.getenv("MYSQLPORT", str(port)))
+        user = os.getenv("MYSQLUSER", user).strip()
+        password = os.getenv("MYSQLPASSWORD", password)
+        database = os.getenv("MYSQLDATABASE", database).strip()
 
     cfg = {
         "host": os.getenv("DB_HOST", host).strip(),

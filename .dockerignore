@@ -2,11 +2,16 @@
 .env.*
 !.env.example
 .git/
+.github/
 .gitignore
+.vscode/
 __pycache__/
 *.py[cod]
 _backups/
 static/uploads/
+venv/
+.venv/
+CineBook/
 .DS_Store
 Thumbs.db
 README.md
